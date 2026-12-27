@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>初晴起始页 · ClearTab</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="popup">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon-48.png" alt="ClearTab" class="logo" />
+          <div>
+            <h1>初晴起始页</h1>
+            <p class="subtitle">ClearTab 新标签页扩展</p>
+          </div>
+        </div>
+        <label class="switch" title="开关自动替换新标签页">
+          <input id="enabled-toggle" type="checkbox" checked />
+          <span class="slider"></span>
+        </label>
+      </header>
+
+      <form id="settings-form" class="form">
+        <label for="url-input" class="field-label">新标签页目标地址</label>
+        <input
+          id="url-input"
+          type="url"
+          required
+          placeholder="https://cleartab.freebird2913.tech/"
+          autocomplete="off"
+        />
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">保存设置</button>
+          <button id="reset-btn" type="button" class="btn btn-ghost">恢复默认</button>
+        </div>
+      </form>
+
+      <footer class="footer">
+        <button id="open-now-btn" type="button" class="open-link">立即打开初晴起始页 ↗</button>
+      </footer>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

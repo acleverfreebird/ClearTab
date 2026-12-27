@@ -18,6 +18,13 @@ npm install
 npm run dev
 ```
 
+## 浏览器新标签页扩展
+
+仓库内置 `extension/` 浏览器扩展（Manifest V3），安装后可将浏览器新建标签页自动替换为 `https://cleartab.freebird2913.tech/`，支持在工具栏弹窗中一键开关或修改网址：
+
+- **本地打包**：运行 `npm run build:extension`，在 `dist-extension/` 生成 Chrome/Edge（`.zip`）与 Firefox（`.xpi`）安装包。
+- **GitHub Actions 自动构建**：推送更新或在仓库 **Actions → Build Browser Extension** 中手动触发即可下载构建产物；推送 `v*` 标签（如 `v1.0.0`）会自动创建 Release 并附带安装包。
+
 ## 开源协议
 
 本项目基于 [MIT License](./LICENSE) 开源。
