@@ -1,11 +1,23 @@
-<div align="center">
+# 初晴起始页 · ClearTab
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+一款清爽、极简的双模式浏览器起始页与网址导航应用。
 
-  <h1>Built with AI Studio</h2>
+## 核心特性
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **极简双模式**：默认纯净时钟与半透明磨砂全能搜索，一键切换（或按 `Tab`）至清爽圆角图标网格与桌面组件视图。
+- **全能搜索**：内置多搜索引擎快速切换（`Alt+1~9`）与自定义搜索模板，支持实时算式计算与网址直达，聚焦时平滑虚化背景。
+- **多源自定义壁纸**：精选内置摄影壁纸、纯色柔和渐变、本地图片上传压缩、在线图片链接，以及实时模糊度、遮罩暗度与暗角调节。
+- **动态氛围特效**：支持在设置中一键开关「漫天飘雪」「节日灯笼」与「落樱缤纷」轻量级氛围动画。
+- **自由可排序桌面组件**：内置实时天气（支持城市搜索与三日预报）、极简待办与便签、月历、每日一言，自由开关与排序。
+- **本地优先免登录**：全部书签分组、壁纸参数与组件配置自动保存于浏览器本地，支持 JSON 一键导出与导入恢复。
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## 本地运行
 
-</div>
+```bash
+npm install
+npm run dev
+```
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。

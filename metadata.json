@@ -1,0 +1,6 @@
+{
+  "name": "青屿起始页 · LimeDock",
+  "description": "极简双模式网址导航与自定义起始页，支持多源壁纸调节、全能搜索、分组书签、桌面组件排序与本地 JSON 备份。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
