@@ -17,6 +17,12 @@ on:
       - 'scripts/build-extension.mjs'
       - '.github/workflows/build-extension.yml'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写版本号标签（例如 v1.0.0）以自动创建 GitHub Release；留空则仅构建产物'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -35,8 +41,30 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Build Chrome (.zip) and Firefox (.xpi) packages
+      - name: Build Chrome (.zip) and unsigned Firefox (.xpi) packages
         run: node scripts/build-extension.mjs
+
+      - name: Sign Firefox extension via Mozilla AMO (when secrets are configured)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "Skipping Firefox AMO signing (AMO_JWT_ISSUER / AMO_JWT_SECRET not configured)."
+            exit 0
+          fi
+          VERSION=$(node -p "require('./extension/manifest.firefox.json').version")
+          npx --yes web-ext sign \
+            --source-dir dist-extension/firefox \
+            --artifacts-dir dist-extension/signed \
+            --channel=unlisted
+          SIGNED_XPI=$(ls dist-extension/signed/*.xpi | head -n 1)
+          if [ -z "$SIGNED_XPI" ]; then
+            echo "Signed XPI not found"
+            exit 1
+          fi
+          cp "$SIGNED_XPI" "dist-extension/cleartab-extension-firefox-v${VERSION}-signed.xpi"
+          (cd dist-extension && sha256sum *.zip *.xpi > SHA256SUMS.txt)
 
       - name: Upload extension artifacts
         uses: actions/upload-artifact@v4
@@ -48,10 +76,11 @@ jobs:
             dist-extension/SHA256SUMS.txt
           retention-days: 30
 
-      - name: Publish GitHub Release on version tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           generate_release_notes: true
           files: |
             dist-extension/*.zip
