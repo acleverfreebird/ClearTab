@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "初晴起始页 · ClearTab 新标签页",
   "short_name": "ClearTab",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "将浏览器新标签页自动替换为极简清爽的初晴起始页（ClearTab），支持自定义起始页地址与一键开关。",
   "permissions": [
     "storage"

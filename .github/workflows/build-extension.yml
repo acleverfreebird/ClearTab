@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：填写版本号标签（例如 v1.0.0）以自动创建 GitHub Release；留空则仅构建产物'
+        description: '可选：填写新版本号标签（例如 v1.0.1）自动同步版本号、签名 Firefox 并发布 Release；留空则仅构建测试包'
         required: false
         default: ''
         type: string
@@ -41,29 +41,51 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Resolve release tag and extension version
+        id: meta
+        run: |
+          RELEASE_TAG="${{ inputs.release_tag }}"
+          if [ -z "$RELEASE_TAG" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          fi
+          if [ -n "$RELEASE_TAG" ]; then
+            EXT_VERSION="${RELEASE_TAG#v}"
+            IS_RELEASE="true"
+          else
+            EXT_VERSION=$(node -p "require('./extension/manifest.json').version")
+            IS_RELEASE="false"
+          fi
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "ext_version=${EXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
+
       - name: Build Chrome (.zip) and unsigned Firefox (.xpi) packages
+        env:
+          EXT_VERSION: ${{ steps.meta.outputs.ext_version }}
         run: node scripts/build-extension.mjs
 
-      - name: Sign Firefox extension via Mozilla AMO (when secrets are configured)
+      - name: Sign Firefox extension via Mozilla AMO (only on Release builds)
+        if: steps.meta.outputs.is_release == 'true'
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          EXT_VERSION: ${{ steps.meta.outputs.ext_version }}
         run: |
           if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
             echo "Skipping Firefox AMO signing (AMO_JWT_ISSUER / AMO_JWT_SECRET not configured)."
             exit 0
           fi
-          VERSION=$(node -p "require('./extension/manifest.firefox.json').version")
           npx --yes web-ext sign \
             --source-dir dist-extension/firefox \
             --artifacts-dir dist-extension/signed \
-            --channel=unlisted
+            --channel=unlisted \
+            --approval-timeout=900000
           SIGNED_XPI=$(ls dist-extension/signed/*.xpi | head -n 1)
           if [ -z "$SIGNED_XPI" ]; then
             echo "Signed XPI not found"
             exit 1
           fi
-          cp "$SIGNED_XPI" "dist-extension/cleartab-extension-firefox-v${VERSION}-signed.xpi"
+          cp "$SIGNED_XPI" "dist-extension/cleartab-extension-firefox-v${EXT_VERSION}-signed.xpi"
           (cd dist-extension && sha256sum *.zip *.xpi > SHA256SUMS.txt)
 
       - name: Upload extension artifacts
@@ -77,10 +99,10 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        if: steps.meta.outputs.is_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          tag_name: ${{ steps.meta.outputs.release_tag }}
           generate_release_notes: true
           files: |
             dist-extension/*.zip

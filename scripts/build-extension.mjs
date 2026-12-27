@@ -294,9 +294,21 @@ function sha256Hex(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
+function resolveBuildVersion(manifestVersion) {
+  const override = (process.env.EXT_VERSION || '').trim().replace(/^v/i, '');
+  if (!override) return manifestVersion;
+  if (!/^\d+(\.\d+){0,3}$/.test(override)) {
+    throw new Error(
+      `Invalid EXT_VERSION "${override}". Browser extensions require 1 to 4 dot-separated integers (e.g. 1.0.1).`
+    );
+  }
+  return override;
+}
+
 function main() {
   ensureIcons();
-  const version = validateExtensionSources();
+  const manifestVersion = validateExtensionSources();
+  const version = resolveBuildVersion(manifestVersion);
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -304,16 +316,29 @@ function main() {
   // 1. Chrome / Edge package
   const chromeStage = path.join(OUT_DIR, 'chrome');
   copyCommonFiles(chromeStage);
-  fs.copyFileSync(path.join(EXT_DIR, 'manifest.json'), path.join(chromeStage, 'manifest.json'));
+  const chromeManifest = JSON.parse(
+    fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8')
+  );
+  chromeManifest.version = version;
+  fs.writeFileSync(
+    path.join(chromeStage, 'manifest.json'),
+    `${JSON.stringify(chromeManifest, null, 2)}\n`,
+    'utf8'
+  );
   const chromeZipName = `cleartab-extension-chrome-v${version}.zip`;
   const chromeBuf = createZipArchive(chromeStage, path.join(OUT_DIR, chromeZipName));
 
   // 2. Firefox package (.xpi is standard ZIP with gecko manifest)
   const firefoxStage = path.join(OUT_DIR, 'firefox');
   copyCommonFiles(firefoxStage);
-  fs.copyFileSync(
-    path.join(EXT_DIR, 'manifest.firefox.json'),
-    path.join(firefoxStage, 'manifest.json')
+  const firefoxManifest = JSON.parse(
+    fs.readFileSync(path.join(EXT_DIR, 'manifest.firefox.json'), 'utf8')
+  );
+  firefoxManifest.version = version;
+  fs.writeFileSync(
+    path.join(firefoxStage, 'manifest.json'),
+    `${JSON.stringify(firefoxManifest, null, 2)}\n`,
+    'utf8'
   );
   const firefoxXpiName = `cleartab-extension-firefox-v${version}.xpi`;
   const firefoxBuf = createZipArchive(firefoxStage, path.join(OUT_DIR, firefoxXpiName));
