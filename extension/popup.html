@@ -22,25 +22,41 @@
         </label>
       </header>
 
-      <form id="settings-form" class="form">
-        <label for="url-input" class="field-label">新标签页目标地址</label>
-        <input
-          id="url-input"
-          type="url"
-          required
-          placeholder="https://cleartab.freebird2913.tech/"
-          autocomplete="off"
-        />
-        <p id="message" class="message" role="status" aria-live="polite"></p>
-
-        <div class="btn-row">
-          <button type="submit" class="btn btn-primary">保存设置</button>
-          <button id="reset-btn" type="button" class="btn btn-ghost">恢复默认</button>
+      <section class="panel">
+        <div class="field-label">启动模式</div>
+        <div class="segmented" role="radiogroup" aria-label="新标签页启动模式">
+          <button id="mode-local-btn" type="button" class="seg-btn active" data-mode="local">
+            本地极速（内置）
+          </button>
+          <button id="mode-online-btn" type="button" class="seg-btn" data-mode="online">
+            在线网页
+          </button>
         </div>
-      </form>
+
+        <p id="local-hint" class="mode-hint">
+          直接加载扩展内置的本地页面与高清壁纸，零网络等待、支持完全离线秒开，且保持浏览器地址栏洁净。
+        </p>
+
+        <form id="settings-form" class="online-form hidden">
+          <label for="url-input" class="field-label">在线起始页地址</label>
+          <input
+            id="url-input"
+            type="url"
+            required
+            placeholder="https://cleartab.freebird2913.tech/"
+            autocomplete="off"
+          />
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">保存地址</button>
+            <button id="reset-btn" type="button" class="btn btn-ghost">恢复默认</button>
+          </div>
+        </form>
+
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+      </section>
 
       <footer class="footer">
-        <button id="open-now-btn" type="button" class="open-link">立即打开初晴起始页 ↗</button>
+        <button id="open-now-btn" type="button" class="open-link">新建标签页预览 ↗</button>
       </footer>
     </div>
     <script src="popup.js"></script>

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,9 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const EXT_DIR = path.join(ROOT_DIR, 'extension');
 const ICONS_DIR = path.join(EXT_DIR, 'icons');
+const WALLPAPER_SRC_DIR = path.join(ROOT_DIR, 'src', 'assets', 'images');
 const OUT_DIR = path.join(ROOT_DIR, 'dist-extension');
+const WEB_BUNDLE_DIR = path.join(OUT_DIR, 'web-bundle');
 
 const ICON_SIZES = [16, 32, 48, 128];
 
@@ -69,7 +72,6 @@ function encodePng(width, height, rgba) {
   ]);
 }
 
-// Signed distance to a rounded rectangle centered at (cx, cy)
 function sdfRoundedRect(x, y, cx, cy, halfW, halfH, radius) {
   const dx = Math.abs(x - cx) - (halfW - radius);
   const dy = Math.abs(y - cy) - (halfH - radius);
@@ -78,7 +80,6 @@ function sdfRoundedRect(x, y, cx, cy, halfW, halfH, radius) {
   return Math.hypot(ox, oy) + Math.min(Math.max(dx, dy), 0) - radius;
 }
 
-// Render crisp 4x supersampled ClearTab emblem (fresh sunlit lime-sky rounded tile + minimalist clear window sun)
 function renderClearTabIcon(size) {
   const rgba = Buffer.alloc(size * size * 4);
   const samples = 4;
@@ -93,27 +94,23 @@ function renderClearTabIcon(size) {
 
       for (let sy = 0; sy < samples; sy++) {
         for (let sx = 0; sx < samples; sx++) {
-          const u = (px + (sx + 0.5) / samples) / size; // 0..1
-          const v = (py + (sy + 0.5) / samples) / size; // 0..1
+          const u = (px + (sx + 0.5) / samples) / size;
+          const v = (py + (sy + 0.5) / samples) / size;
 
-          // Outer rounded square silhouette
           const outerDist = sdfRoundedRect(u, v, 0.5, 0.5, 0.45, 0.45, 0.22);
           if (outerDist > 0) continue;
 
-          // Fresh ClearTab diagonal gradient: crisp sky-teal -> vibrant sunlit lime
           const t = Math.min(1, Math.max(0, u * 0.45 + v * 0.72));
           let r = 14 + (132 - 14) * t;
           let g = 165 + (204 - 165) * t;
           let b = 233 + (22 - 233) * t;
 
-          // Soft sunlit glow at top-left
           const sunDist = Math.hypot(u - 0.32, v - 0.3);
           const sunGlow = Math.max(0, 1 - sunDist / 0.55);
           r += (255 - r) * sunGlow * 0.28;
           g += (255 - g) * sunGlow * 0.28;
           b += (255 - b) * sunGlow * 0.2;
 
-          // Crisp white minimalist tab bar / clear pane mark inside
           const pillDist = sdfRoundedRect(u, v, 0.5, 0.58, 0.26, 0.085, 0.085);
           const clockCircle = Math.hypot(u - 0.5, v - 0.34) - 0.085;
           const clockRing = Math.abs(Math.hypot(u - 0.5, v - 0.34) - 0.072) - 0.022;
@@ -182,7 +179,6 @@ function createZipArchive(sourceDir, outputFile) {
   const centralParts = [];
   let offset = 0;
 
-  // Fixed deterministic DOS timestamp (2026-01-01 00:00:00)
   const dosTime = 0;
   const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
 
@@ -198,7 +194,7 @@ function createZipArchive(sourceDir, outputFile) {
     const localHeader = Buffer.alloc(30);
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHeader.writeUInt16LE(0x0800, 6);
     localHeader.writeUInt16LE(method, 8);
     localHeader.writeUInt16LE(dosTime, 10);
     localHeader.writeUInt16LE(dosDate, 12);
@@ -249,8 +245,57 @@ function createZipArchive(sourceDir, outputFile) {
   return archive;
 }
 
+// ==================== Build Local Web App Bundle for Extension ====================
+function buildBundledWebApp() {
+  const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
+  if (!fs.existsSync(viteBin)) {
+    throw new Error('Vite is not installed. Run "npm install" before building the extension.');
+  }
+
+  console.log('→ Compiling ClearTab web app into local extension bundle...');
+  execFileSync(
+    process.execPath,
+    [viteBin, 'build', '--outDir', WEB_BUNDLE_DIR, '--emptyOutDir'],
+    {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        VITE_BASE: './',
+        VITE_EXTENSION_BUILD: 'true',
+      },
+    }
+  );
+
+  const builtIndexPath = path.join(WEB_BUNDLE_DIR, 'index.html');
+  if (!fs.existsSync(builtIndexPath)) {
+    throw new Error('Expected Vite build output index.html not found.');
+  }
+
+  let html = fs.readFileSync(builtIndexPath, 'utf8');
+
+  // Remove external Google Fonts links so local New Tab boots 100% offline with zero network wait
+  html = html.replace(/<link[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>\s*/gi, '');
+
+  // Inject boot.js right after <head> so mode/pause checks execute synchronously on tick 0
+  html = html.replace(
+    /<head([^>]*)>/i,
+    '<head$1>\n    <script src="./boot.js"></script>'
+  );
+
+  return html;
+}
+
 // ==================== Validation & Packaging ====================
-function validateExtensionSources() {
+function validateHtmlCsp(filePath) {
+  const content = fs.readFileSync(filePath, 'utf8');
+  const inlineScriptPattern = /<script(?![^>]*\bsrc=)[^>]*>/i;
+  if (inlineScriptPattern.test(content)) {
+    throw new Error(`MV3 CSP violation: inline <script> detected in ${filePath}`);
+  }
+}
+
+function validateManifests() {
   const chromeManifest = JSON.parse(
     fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8')
   );
@@ -267,26 +312,42 @@ function validateExtensionSources() {
     );
   }
 
-  // Ensure MV3 CSP compliance: no inline <script> blocks in HTML files
-  for (const htmlFile of ['newtab.html', 'popup.html']) {
-    const content = fs.readFileSync(path.join(EXT_DIR, htmlFile), 'utf8');
-    const inlineScriptPattern = /<script(?![^>]*\bsrc=)[^>]*>/i;
-    if (inlineScriptPattern.test(content)) {
-      throw new Error(`MV3 CSP violation: inline <script> detected in ${htmlFile}`);
-    }
-  }
-
   return chromeManifest.version;
 }
 
-function copyCommonFiles(destDir) {
+function copyCommonFiles(destDir, bundledNewTabHtml) {
   fs.mkdirSync(path.join(destDir, 'icons'), { recursive: true });
-  for (const file of ['newtab.html', 'newtab.js', 'popup.html', 'popup.css', 'popup.js']) {
+
+  // 1. Extension shell scripts & popup UI
+  for (const file of ['boot.js', 'paused.html', 'paused.js', 'popup.html', 'popup.css', 'popup.js']) {
     fs.copyFileSync(path.join(EXT_DIR, file), path.join(destDir, file));
   }
+
+  // 2. Icons
   for (const size of ICON_SIZES) {
     const iconName = `icon-${size}.png`;
     fs.copyFileSync(path.join(ICONS_DIR, iconName), path.join(destDir, 'icons', iconName));
+  }
+
+  // 3. Built local ClearTab HTML & JS/CSS chunks
+  const newtabPath = path.join(destDir, 'newtab.html');
+  fs.writeFileSync(newtabPath, bundledNewTabHtml, 'utf8');
+
+  const webAssetsDir = path.join(WEB_BUNDLE_DIR, 'assets');
+  if (fs.existsSync(webAssetsDir)) {
+    fs.cpSync(webAssetsDir, path.join(destDir, 'assets'), { recursive: true });
+  }
+
+  // 4. Built-in minimalist wallpapers (copied directly so offline local mode loads instantaneously)
+  if (fs.existsSync(WALLPAPER_SRC_DIR)) {
+    fs.cpSync(WALLPAPER_SRC_DIR, path.join(destDir, 'src', 'assets', 'images'), {
+      recursive: true,
+    });
+  }
+
+  // 5. MV3 CSP audit on all final HTML pages
+  for (const htmlFile of ['newtab.html', 'paused.html', 'popup.html']) {
+    validateHtmlCsp(path.join(destDir, htmlFile));
   }
 }
 
@@ -299,7 +360,7 @@ function resolveBuildVersion(manifestVersion) {
   if (!override) return manifestVersion;
   if (!/^\d+(\.\d+){0,3}$/.test(override)) {
     throw new Error(
-      `Invalid EXT_VERSION "${override}". Browser extensions require 1 to 4 dot-separated integers (e.g. 1.0.1).`
+      `Invalid EXT_VERSION "${override}". Browser extensions require 1 to 4 dot-separated integers (e.g. 1.1.0).`
     );
   }
   return override;
@@ -307,15 +368,17 @@ function resolveBuildVersion(manifestVersion) {
 
 function main() {
   ensureIcons();
-  const manifestVersion = validateExtensionSources();
+  const manifestVersion = validateManifests();
   const version = resolveBuildVersion(manifestVersion);
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
+  const bundledNewTabHtml = buildBundledWebApp();
+
   // 1. Chrome / Edge package
   const chromeStage = path.join(OUT_DIR, 'chrome');
-  copyCommonFiles(chromeStage);
+  copyCommonFiles(chromeStage, bundledNewTabHtml);
   const chromeManifest = JSON.parse(
     fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8')
   );
@@ -328,9 +391,9 @@ function main() {
   const chromeZipName = `cleartab-extension-chrome-v${version}.zip`;
   const chromeBuf = createZipArchive(chromeStage, path.join(OUT_DIR, chromeZipName));
 
-  // 2. Firefox package (.xpi is standard ZIP with gecko manifest)
+  // 2. Firefox package (.xpi)
   const firefoxStage = path.join(OUT_DIR, 'firefox');
-  copyCommonFiles(firefoxStage);
+  copyCommonFiles(firefoxStage, bundledNewTabHtml);
   const firefoxManifest = JSON.parse(
     fs.readFileSync(path.join(EXT_DIR, 'manifest.firefox.json'), 'utf8')
   );
@@ -343,6 +406,9 @@ function main() {
   const firefoxXpiName = `cleartab-extension-firefox-v${version}.xpi`;
   const firefoxBuf = createZipArchive(firefoxStage, path.join(OUT_DIR, firefoxXpiName));
 
+  // Clean temporary web-bundle staging folder
+  fs.rmSync(WEB_BUNDLE_DIR, { recursive: true, force: true });
+
   // 3. Checksums file
   const checksums = [
     `${sha256Hex(chromeBuf)}  ${chromeZipName}`,
@@ -351,9 +417,9 @@ function main() {
   ].join('\n');
   fs.writeFileSync(path.join(OUT_DIR, 'SHA256SUMS.txt'), checksums, 'utf8');
 
-  console.log(`✓ Built ${chromeZipName} (${chromeBuf.length} bytes)`);
-  console.log(`✓ Built ${firefoxXpiName} (${firefoxBuf.length} bytes)`);
-  console.log(`✓ Wrote SHA256SUMS.txt to dist-extension/`);
+  console.log(`✓ Built ${chromeZipName} (${(chromeBuf.length / 1024).toFixed(1)} KB)`);
+  console.log(`✓ Built ${firefoxXpiName} (${(firefoxBuf.length / 1024).toFixed(1)} KB)`);
+  console.log('✓ Wrote SHA256SUMS.txt to dist-extension/');
 }
 
 main();

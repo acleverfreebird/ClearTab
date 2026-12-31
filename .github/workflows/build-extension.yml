@@ -6,6 +6,10 @@ on:
       - main
       - master
     paths:
+      - 'src/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'package.json'
       - 'extension/**'
       - 'scripts/build-extension.mjs'
       - '.github/workflows/build-extension.yml'
@@ -13,13 +17,17 @@ on:
       - 'v*'
   pull_request:
     paths:
+      - 'src/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'package.json'
       - 'extension/**'
       - 'scripts/build-extension.mjs'
       - '.github/workflows/build-extension.yml'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：填写新版本号标签（例如 v1.0.1）自动同步版本号、签名 Firefox 并发布 Release；留空则仅构建测试包'
+        description: '可选：填写新版本号标签（例如 v1.1.0）自动同步版本号、签名 Firefox 并发布 Release；留空则仅构建测试包'
         required: false
         default: ''
         type: string
@@ -41,6 +49,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install dependencies (for bundling local ClearTab HTML app)
+        run: npm install
+
       - name: Resolve release tag and extension version
         id: meta
         run: |
@@ -59,7 +70,7 @@ jobs:
           echo "ext_version=${EXT_VERSION}" >> "$GITHUB_OUTPUT"
           echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
 
-      - name: Build Chrome (.zip) and unsigned Firefox (.xpi) packages
+      - name: Build bundled Chrome (.zip) and unsigned Firefox (.xpi) packages
         env:
           EXT_VERSION: ${{ steps.meta.outputs.ext_version }}
         run: node scripts/build-extension.mjs

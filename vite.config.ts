@@ -5,7 +5,11 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isExtensionBuild = process.env.VITE_EXTENSION_BUILD === 'true';
+
   return {
+    base: process.env.VITE_BASE || '/',
+    publicDir: isExtensionBuild ? (false as const) : 'public',
     plugins: [
       react(),
       tailwindcss(),

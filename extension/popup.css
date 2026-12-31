@@ -6,7 +6,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 320px;
+  width: 330px;
   background: #f5f6f8;
   color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
@@ -98,7 +98,7 @@ h1 {
   transform: translateX(20px);
 }
 
-.form {
+.panel {
   margin-top: 12px;
   padding: 14px;
   border-radius: 14px;
@@ -108,10 +108,56 @@ h1 {
 
 .field-label {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
   font-size: 12px;
   font-weight: 500;
   color: #475569;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: #eff1f5;
+}
+
+.seg-btn {
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.seg-btn:hover {
+  color: #0f172a;
+}
+
+.seg-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.mode-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #64748b;
+}
+
+.online-form {
+  margin-top: 12px;
+}
+
+.hidden {
+  display: none;
 }
 
 #url-input {
@@ -132,20 +178,10 @@ h1 {
   background: #ffffff;
 }
 
-.message {
-  min-height: 16px;
-  margin: 6px 0 10px;
-  font-size: 11px;
-  color: #4d930e;
-}
-
-.message.error {
-  color: #dc2626;
-}
-
 .btn-row {
   display: flex;
   gap: 8px;
+  margin-top: 10px;
 }
 
 .btn {
@@ -175,6 +211,17 @@ h1 {
 
 .btn-ghost:hover {
   background: #e2e8f0;
+}
+
+.message {
+  min-height: 16px;
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: #4d930e;
+}
+
+.message.error {
+  color: #dc2626;
 }
 
 .footer {
