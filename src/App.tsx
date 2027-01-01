@@ -3,9 +3,12 @@ import {
   Database,
   Image as ImageIcon,
   LayoutGrid,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   Settings,
+  Timer,
 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,7 +22,8 @@ import { SettingsDrawer, SettingsTab } from './components/SettingsDrawer';
 import { AmbientOverlay } from './components/AmbientOverlay';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 import { WeatherIcon } from './components/WeatherIcon';
-import { CURATED_QUOTES, DEFAULT_STATE } from './data/defaults';
+import { CURATED_QUOTES, DEFAULT_STATE, WALLPAPER_PRESETS } from './data/defaults';
+import { POMODORO_MODES, usePomodoro } from './hooks/usePomodoro';
 import {
   BookmarkItem,
   StartpageState,
@@ -29,13 +33,14 @@ import {
   WeatherSnapshot,
   WidgetType,
 } from './types/startpage';
+import { copyToClipboard } from './utils/browser';
 import { EASE_FLUID, SPRING_SMOOTH, TRANSITION_FAST } from './utils/motion';
 import { loadStartpageState, saveStartpageState } from './utils/storage';
 import { describeWeatherCode, fetchLiveWeather } from './utils/weather';
 
 export default function App() {
   const [state, setState] = useState<StartpageState>(() => loadStartpageState());
-  const [viewMode, setViewMode] = useState<ViewMode>(() => loadStartpageState().defaultViewMode);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => state.defaultViewMode);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [gridSection, setGridSection] = useState<'bookmarks' | 'widgets'>('bookmarks');
 
@@ -64,35 +69,89 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Refs for debounced persistence and race-free weather loading
+  const hasMountedRef = useRef(false);
+  const latestStateRef = useRef(state);
+  const saveTimerRef = useRef<number | null>(null);
+  const weatherReqIdRef = useRef(0);
+
+  latestStateRef.current = state;
+
   const notify = useCallback((message: string) => {
     setToastMessage(message);
-    if (toastTimerRef.current) {
+    if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
+      toastTimerRef.current = null;
     }, 2600);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const pomodoro = usePomodoro(notify);
 
   // Sync Tailwind v4 dark class on <html> for drawer & modals
   useEffect(() => {
     document.documentElement.classList.toggle('dark', state.drawerTheme === 'dark');
   }, [state.drawerTheme]);
 
-  // Persist state to localStorage on change
+  // Flush any pending debounced state save before page unload or unmount
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current === null) return;
+    window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    saveStartpageState(latestStateRef.current);
+  }, []);
+
   useEffect(() => {
-    const res = saveStartpageState(state);
-    if (!res.ok && res.error) {
-      notify(res.error);
+    window.addEventListener('beforeunload', flushPendingSave);
+    window.addEventListener('pagehide', flushPendingSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingSave);
+      window.removeEventListener('pagehide', flushPendingSave);
+      flushPendingSave();
+    };
+  }, [flushPendingSave]);
+
+  // Debounce state persistence to avoid main-thread jank during rapid typing or slider drags
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
     }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      const res = saveStartpageState(latestStateRef.current);
+      if (!res.ok && res.error) {
+        notify(res.error);
+      }
+    }, 250);
   }, [state, notify]);
 
-  // Load live weather when city changes
+  // Load live weather when city changes (ignore stale out-of-order responses)
   const loadWeather = useCallback(async (city: WeatherCity, force = false) => {
+    const reqId = ++weatherReqIdRef.current;
     setWeatherLoading(true);
-    const snapshot = await fetchLiveWeather(city, force);
-    setWeather(snapshot);
-    setWeatherLoading(false);
+    try {
+      const snapshot = await fetchLiveWeather(city, force);
+      if (reqId !== weatherReqIdRef.current) return;
+      setWeather(snapshot);
+    } finally {
+      if (reqId === weatherReqIdRef.current) {
+        setWeatherLoading(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -176,6 +235,37 @@ export default function App() {
       wallpaper: { ...prev.wallpaper, ...patch },
     }));
   }, []);
+
+  const handleShuffleWallpaper = useCallback(() => {
+    const candidates = WALLPAPER_PRESETS.filter(
+      (preset) => !(state.wallpaper.type === 'preset' && state.wallpaper.value === preset.id)
+    );
+    const pool = candidates.length > 0 ? candidates : WALLPAPER_PRESETS;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    handleUpdateWallpaper({ type: 'preset', value: picked.id });
+    notify(`已切换壁纸：${picked.name}`);
+  }, [state.wallpaper.type, state.wallpaper.value, handleUpdateWallpaper, notify]);
+
+  const handleRecordSearchHistory = useCallback((term: string) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setState((prev) => {
+      const deduped = [clean, ...prev.searchHistory.filter((item) => item !== clean)].slice(0, 12);
+      return { ...prev, searchHistory: deduped };
+    });
+  }, []);
+
+  const handleRemoveSearchHistory = useCallback((term: string) => {
+    setState((prev) => ({
+      ...prev,
+      searchHistory: prev.searchHistory.filter((item) => item !== term),
+    }));
+  }, []);
+
+  const handleClearSearchHistory = useCallback(() => {
+    setState((prev) => ({ ...prev, searchHistory: [] }));
+    notify('已清空搜索历史');
+  }, [notify]);
 
   const handleAddGroup = useCallback(
     (name: string) => {
@@ -301,15 +391,11 @@ export default function App() {
   }, []);
 
   const handleCopyFocusQuote = async () => {
-    try {
-      const text = activeQuote.author
-        ? `${activeQuote.text} —— ${activeQuote.author}`
-        : activeQuote.text;
-      await navigator.clipboard.writeText(text);
-      notify('已复制每日一言');
-    } catch {
-      notify('复制失败');
-    }
+    const text = activeQuote.author
+      ? `${activeQuote.text} —— ${activeQuote.author}`
+      : activeQuote.text;
+    const ok = await copyToClipboard(text);
+    notify(ok ? '已复制每日一言' : '复制失败');
   };
 
   const dockBookmarks = state.bookmarks
@@ -321,6 +407,15 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative flex min-h-screen flex-col overflow-x-hidden text-white">
+        {/* Global continuous-curvature squircle clipPath (objectBoundingBox normalized) */}
+        <svg aria-hidden="true" className="pointer-events-none absolute h-0 w-0 overflow-hidden">
+          <defs>
+            <clipPath id="cleartab-squircle" clipPathUnits="objectBoundingBox">
+              <path d="M 0.32,0 L 0.68,0 C 0.895,0 1,0.105 1,0.32 L 1,0.68 C 1,0.895 0.895,1 0.68,1 L 0.32,1 C 0.105,1 0,0.895 0,0.68 L 0,0.32 C 0,0.105 0.105,0 0.32,0 Z" />
+            </clipPath>
+          </defs>
+        </svg>
+
         <WallpaperBackdrop
           wallpaper={state.wallpaper}
           viewMode={viewMode}
@@ -331,7 +426,7 @@ export default function App() {
 
         {/* Ultra-quiet Floating Corner Controls (No heavy boxes, pure LimeStart clarity) */}
         <header className="relative z-20 flex items-center justify-between px-5 py-4 sm:px-7 sm:py-5">
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
             {!isGrid && state.showFocusWeather && weather && (
               <motion.button
                 type="button"
@@ -361,6 +456,52 @@ export default function App() {
                 </span>
               </motion.button>
             )}
+
+            {/* Quiet Active Pomodoro Indicator (Only appears while a timer session is active) */}
+            <AnimatePresence>
+              {pomodoro.isActiveSession && (
+                <motion.div
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: isSearchFocused && !isGrid ? 0.55 : 0.92, x: 0 }}
+                  exit={{ opacity: 0, x: -6 }}
+                  transition={TRANSITION_FAST}
+                  className="glass-popover flex items-center gap-1 rounded-full border border-white/18 bg-slate-950/32 pl-2.5 pr-1 py-1 text-xs text-white shadow-sm"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSearchFocused(false);
+                      setGridSection('widgets');
+                      setViewMode('grid');
+                    }}
+                    title="查看专注番茄钟"
+                    className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Timer
+                      className={`h-3.5 w-3.5 ${
+                        pomodoro.mode === 'focus' ? 'text-lime-300' : 'text-sky-300'
+                      }`}
+                    />
+                    <span className="hidden sm:inline text-white/75">
+                      {POMODORO_MODES[pomodoro.mode].label}
+                    </span>
+                    <span className="font-mono-num font-medium">{pomodoro.formattedTime}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={pomodoro.toggleRun}
+                    aria-label={pomodoro.isRunning ? '暂停专注计时' : '继续专注计时'}
+                    className="flex h-5 w-5 items-center justify-center rounded-full bg-white/12 text-white/90 transition-colors hover:bg-white/25 cursor-pointer"
+                  >
+                    {pomodoro.isRunning ? (
+                      <Pause className="h-2.5 w-2.5" />
+                    ) : (
+                      <Play className="h-2.5 w-2.5 fill-current" />
+                    )}
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -404,7 +545,7 @@ export default function App() {
                     transition={{ duration: 0.16, ease: EASE_FLUID }}
                     style={{ transformOrigin: 'top right' }}
                     role="menu"
-                    className="absolute right-0 top-11 z-40 w-[204px] rounded-[18px] bg-white/98 p-2 text-slate-900 shadow-[0_16px_44px_rgba(2,6,23,0.22)] ring-1 ring-black/[0.06] backdrop-blur-xl dark:bg-[#1a1d24]/98 dark:text-slate-100 dark:ring-white/[0.1]"
+                    className="glass-popover absolute right-0 top-11 z-40 w-[204px] rounded-[18px] bg-white/88 p-2 text-slate-900 shadow-[0_16px_44px_rgba(2,6,23,0.22)] ring-1 ring-black/[0.06] dark:bg-[#1a1d24]/88 dark:text-slate-100 dark:ring-white/[0.1]"
                   >
                     {(
                       [
@@ -451,8 +592,15 @@ export default function App() {
           </div>
         </header>
 
-        {/* Unified Airy Dual-Mode Stage */}
-        <main className="relative z-10 mx-auto flex w-full max-w-[1040px] flex-1 flex-col items-center px-5 pb-5 sm:px-8">
+        {/* Unified Airy Dual-Mode Stage (Double-click empty canvas to switch Focus <-> Grid) */}
+        <main
+          onDoubleClick={(e) => {
+            if (e.target === e.currentTarget) {
+              toggleViewMode();
+            }
+          }}
+          className="relative z-10 mx-auto flex w-full max-w-[1040px] flex-1 flex-col items-center px-5 pb-5 sm:px-8"
+        >
           {/* Persistent Clock Anchor — glides gently without ever unmounting */}
           <motion.div
             layout="position"
@@ -489,10 +637,17 @@ export default function App() {
                     viewMode="focus"
                     isSearchFocused={isSearchFocused}
                     inputRef={searchInputRef}
+                    searchHistory={state.searchHistory}
+                    enableSearchHistory={state.enableSearchHistory}
+                    autoClearSearch={state.autoClearSearch}
+                    tabSwitchesEngine={state.tabSwitchesEngine}
                     onSearchFocusChange={setIsSearchFocused}
                     onSelectEngine={(engineId) =>
                       setState((prev) => ({ ...prev, activeEngineId: engineId }))
                     }
+                    onRecordSearchHistory={handleRecordSearchHistory}
+                    onRemoveSearchHistory={handleRemoveSearchHistory}
+                    onClearSearchHistory={handleClearSearchHistory}
                     onOpenEngineSettings={() => openSettingsAt('engines')}
                     onNotify={notify}
                   />
@@ -531,6 +686,7 @@ export default function App() {
                     onDeleteBookmark={handleDeleteBookmark}
                     onReorderBookmark={handleReorderBookmark}
                     onMoveBookmark={handleMoveBookmark}
+                    onNotify={notify}
                   />
 
                   {gridSection === 'widgets' && (
@@ -549,6 +705,7 @@ export default function App() {
                         weatherLoading={weatherLoading}
                         quoteIndex={quoteIndex}
                         customQuote={state.customQuote}
+                        pomodoro={pomodoro}
                         onToggleTodo={(id) =>
                           setState((prev) => ({
                             ...prev,
@@ -666,6 +823,7 @@ export default function App() {
                 isSearchFocused={isSearchFocused}
                 isGridActive={isGrid}
                 onToggleGrid={toggleViewMode}
+                onShuffleWallpaper={handleShuffleWallpaper}
                 onOpenWallpaper={() => openSettingsAt('wallpaper')}
               />
             )}
@@ -716,7 +874,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
               transition={TRANSITION_FAST}
-              className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-xl border border-white/15 bg-slate-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xl"
+              className="glass-popover fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-xl border border-white/16 bg-slate-900/78 px-4 py-2 text-xs font-medium text-white shadow-xl"
             >
               {toastMessage}
             </motion.div>

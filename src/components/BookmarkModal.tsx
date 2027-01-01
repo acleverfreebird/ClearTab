@@ -3,8 +3,17 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FormEvent, useEffect, useState } from 'react';
 import { BOOKMARK_COLORS } from '../data/defaults';
 import { BookmarkGroup, BookmarkIconMode, BookmarkItem } from '../types/startpage';
-import { EASE_FLUID, TRANSITION_FAST } from '../utils/motion';
+import { normalizeHttpUrl } from '../utils/browser';
+import {
+  MODAL_3D_EXIT,
+  MODAL_3D_HOVER_CLOSE,
+  MODAL_3D_IDLE,
+  MODAL_3D_INITIAL,
+  SPRING_MODAL,
+  TRANSITION_FAST,
+} from '../utils/motion';
 import { BOOKMARK_GLYPH_OPTIONS, BookmarkIconGlyph } from './BookmarkIconGlyph';
+import { GradientIconSvg } from './GradientIcons';
 
 interface BookmarkModalProps {
   isOpen: boolean;
@@ -70,13 +79,8 @@ export function BookmarkModal({
       return;
     }
 
-    const normalizedUrl = /^https?:\/\//i.test(trimmedUrl)
-      ? trimmedUrl
-      : `https://${trimmedUrl}`;
-
-    try {
-      new URL(normalizedUrl);
-    } catch {
+    const normalizedUrl = normalizeHttpUrl(trimmedUrl);
+    if (!normalizedUrl) {
       setError('链接格式无效，例如 https://example.com');
       return;
     }
@@ -110,36 +114,10 @@ export function BookmarkModal({
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 14, rotateX: 4, rotateY: 0, rotateZ: 0 }}
-            animate={
-              isHoveringClose
-                ? {
-                    opacity: 1,
-                    scale: 0.982,
-                    y: 2,
-                    rotateX: 2.2,
-                    rotateY: -2.8,
-                    rotateZ: -0.75,
-                  }
-                : {
-                    opacity: 1,
-                    scale: 1,
-                    y: 0,
-                    rotateX: 0,
-                    rotateY: 0,
-                    rotateZ: 0,
-                  }
-            }
-            exit={{
-              opacity: 0,
-              scale: 0.91,
-              y: 14,
-              rotateX: 5.5,
-              rotateY: -4.2,
-              rotateZ: -1.1,
-              transition: { duration: 0.22, ease: EASE_FLUID },
-            }}
-            transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.85 }}
+            initial={MODAL_3D_INITIAL}
+            animate={isHoveringClose ? MODAL_3D_HOVER_CLOSE : MODAL_3D_IDLE}
+            exit={MODAL_3D_EXIT}
+            transition={SPRING_MODAL}
             onClick={(e) => e.stopPropagation()}
             style={{ transformStyle: 'preserve-3d' }}
             className="w-full max-w-md rounded-[22px] bg-white p-6 text-slate-900 shadow-[0_28px_80px_rgba(2,6,23,0.28)] ring-1 ring-black/[0.08] dark:bg-[#14161a] dark:text-slate-100 dark:ring-white/[0.1] will-change-transform"
@@ -237,9 +215,9 @@ export function BookmarkModal({
             <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
               {(
                 [
-                  { id: 'favicon', label: '自动图标' },
-                  { id: 'monogram', label: '文字首字' },
+                  { id: 'favicon', label: '智能图标' },
                   { id: 'icon', label: '精选图形' },
+                  { id: 'monogram', label: '首字徽标' },
                 ] as { id: BookmarkIconMode; label: string }[]
               ).map((tab) => (
                 <button
@@ -259,20 +237,24 @@ export function BookmarkModal({
           </div>
 
           {iconMode === 'icon' && (
-            <div className="grid grid-cols-6 gap-1.5">
-              {BOOKMARK_GLYPH_OPTIONS.map(({ key, label, Icon }) => (
+            <div className="grid grid-cols-7 gap-1.5">
+              {BOOKMARK_GLYPH_OPTIONS.map(({ key, label, defaultColor, gradient }) => (
                 <button
                   key={key}
                   type="button"
                   title={label}
-                  onClick={() => setIconKey(key)}
-                  className={`flex h-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                  aria-label={label}
+                  onClick={() => {
+                    setIconKey(key);
+                    setColor(defaultColor);
+                  }}
+                  className={`flex h-10 items-center justify-center rounded-xl border transition-all cursor-pointer ${
                     iconKey === key
-                      ? 'border-lime-600 bg-lime-500/15 text-lime-700 dark:border-lime-400 dark:text-lime-300'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                      ? 'border-lime-600 bg-lime-500/12 ring-1 ring-lime-500/30 dark:border-lime-400 dark:bg-lime-400/12'
+                      : 'border-slate-200/80 bg-[#f5f6f8] hover:border-slate-300 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/70 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <GradientIconSvg iconKey={key} gradient={gradient} className="h-[22px] w-[22px]" />
                 </button>
               ))}
             </div>
@@ -280,7 +262,7 @@ export function BookmarkModal({
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">
-              底色（用于首字 / 图形及兜底）
+              图标渐变色（用于精选图形自定义与首字徽标）
             </label>
             <div className="flex flex-wrap gap-2">
               {BOOKMARK_COLORS.map((hex) => (

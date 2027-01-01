@@ -53,7 +53,7 @@ export interface BookmarkItem {
   color: string;
 }
 
-export type WidgetType = 'weather' | 'todo-notes' | 'calendar' | 'quote';
+export type WidgetType = 'weather' | 'todo-notes' | 'pomodoro' | 'calendar' | 'quote';
 
 export interface WidgetConfig {
   id: WidgetType;
@@ -119,6 +119,10 @@ export interface StartpageState {
   showFocusQuote: boolean;
   showFocusDock: boolean;
   blurOnSearchFocus: boolean;
+  enableSearchHistory: boolean;
+  autoClearSearch: boolean;
+  tabSwitchesEngine: boolean;
+  searchHistory: string[];
   ambientEffect: AmbientEffect;
   clock: ClockSettings;
   wallpaper: WallpaperConfig;

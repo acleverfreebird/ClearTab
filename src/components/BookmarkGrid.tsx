@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Copy,
+  ExternalLink,
   FolderPlus,
   Pencil,
   Plus,
@@ -9,9 +11,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import { DragEvent, FormEvent, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { DragEvent, FormEvent, MouseEvent as ReactMouseEvent, useEffect, useState } from 'react';
 import { BookmarkGroup, BookmarkItem } from '../types/startpage';
+import { copyToClipboard, openExternalUrl } from '../utils/browser';
 import { EASE_FLUID, SPRING_CRISP, TRANSITION_FAST } from '../utils/motion';
 import { BookmarkIconGlyph } from './BookmarkIconGlyph';
 
@@ -31,12 +34,19 @@ interface BookmarkGridProps {
   onDeleteBookmark: (id: string) => void;
   onReorderBookmark: (sourceId: string, targetId: string) => void;
   onMoveBookmark: (id: string, direction: -1 | 1) => void;
+  onNotify: (msg: string) => void;
+}
+
+interface ContextMenuState {
+  bookmark: BookmarkItem;
+  x: number;
+  y: number;
 }
 
 /**
  * Airy LimeStart-style centered square white-tile icon grid.
  * Crisp rounded-[20px] luminous tiles, clean 12px centered labels, translucent '+' add tile,
- * and whisper-quiet centered text tabs above.
+ * whisper-quiet centered text tabs, and sleek right-click context menu.
  */
 export function BookmarkGrid({
   groups,
@@ -54,13 +64,31 @@ export function BookmarkGrid({
   onDeleteBookmark,
   onReorderBookmark,
   onMoveBookmark,
+  onNotify,
 }: BookmarkGridProps) {
   const [isManaging, setIsManaging] = useState(false);
   const [addingGroup, setAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const visibleBookmarks = bookmarks.filter((item) => item.groupId === activeGroupId);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const closeMenu = () => setContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('mousedown', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [contextMenu]);
 
   const gridColsClass =
     gridColumns === 4
@@ -91,6 +119,24 @@ export function BookmarkGrid({
       onReorderBookmark(sourceId, targetId);
     }
     setDraggingId(null);
+  };
+
+  const handleTileContextMenu = (
+    event: ReactMouseEvent<HTMLDivElement>,
+    bookmark: BookmarkItem
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const menuWidth = 176;
+    const menuHeight = 168;
+    const x = Math.min(event.clientX, window.innerWidth - menuWidth - 12);
+    const y = Math.min(event.clientY, window.innerHeight - menuHeight - 12);
+    setContextMenu({ bookmark, x: Math.max(12, x), y: Math.max(12, y) });
+  };
+
+  const handleCopyBookmarkUrl = async (url: string, title: string) => {
+    const ok = await copyToClipboard(url);
+    onNotify(ok ? `已复制「${title}」链接` : '复制链接失败');
   };
 
   return (
@@ -244,6 +290,7 @@ export function BookmarkGrid({
               layout="position"
               transition={{ layout: SPRING_CRISP }}
               draggable={isManaging}
+              onContextMenu={(e) => handleTileContextMenu(e, item)}
               onDragStart={(e) => handleDragStart(e as unknown as DragEvent<HTMLDivElement>, item.id)}
               onDragOver={(e) => {
                 if (isManaging) e.preventDefault();
@@ -267,13 +314,13 @@ export function BookmarkGrid({
                   className={`transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                     isManaging
                       ? ''
-                      : 'group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-[0.97]'
+                      : 'group-hover:-translate-y-1.5 group-hover:scale-[1.035] group-active:scale-[0.97]'
                   }`}
                 >
                   <BookmarkIconGlyph bookmark={item} size="tile" />
                 </div>
 
-                <span className="mt-2.5 max-w-[82px] truncate text-center text-xs font-normal text-white/90 drop-shadow-[0_1px_6px_rgba(2,6,23,0.45)]">
+                <span className="mt-2.5 max-w-[82px] truncate text-center text-xs font-normal text-white/92 drop-shadow-[0_1px_6px_rgba(2,6,23,0.48)]">
                   {item.title}
                 </span>
               </a>
@@ -283,7 +330,7 @@ export function BookmarkGrid({
                 <button
                   type="button"
                   onClick={() => onEditBookmark(item)}
-                  title="编辑网址"
+                  title="编辑网址（或右键打开快捷菜单）"
                   aria-label={`编辑 ${item.title}`}
                   className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white/85 opacity-0 shadow-md backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 hover:bg-slate-900 hover:text-white focus-visible:opacity-100 cursor-pointer"
                 >
@@ -336,21 +383,93 @@ export function BookmarkGrid({
             </motion.div>
           ))}
 
-          {/* Signature LimeStart Translucent Frosted '+' Add Shortcut Tile */}
+          {/* Signature LimeStart Translucent Frosted '+' Squircle Add Shortcut Tile */}
           <div className="flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onAddBookmarkClick}
-              aria-label="添加快捷网址"
-              title="添加快捷网址"
-              className="flex h-[68px] w-[68px] sm:h-[74px] sm:w-[74px] items-center justify-center rounded-[20px] bg-white/20 text-white/75 backdrop-blur-md transition-[transform,background-color,color] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1 hover:bg-white/30 hover:text-white active:scale-[0.97] cursor-pointer"
-            >
-              <Plus className="h-7 w-7 stroke-[1.5]" />
-            </button>
+            <div className="drop-shadow-[0_6px_16px_rgba(2,6,23,0.12)]">
+              <button
+                type="button"
+                onClick={onAddBookmarkClick}
+                aria-label="添加快捷网址"
+                title="添加快捷网址"
+                className="squircle-clip glass-tile-add flex h-[68px] w-[68px] sm:h-[74px] sm:w-[74px] items-center justify-center rounded-[22px] text-white/85 transition-[transform,background,color] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1.5 hover:text-white active:scale-[0.97] cursor-pointer"
+              >
+                <Plus className="h-7 w-7 stroke-[1.5]" />
+              </button>
+            </div>
             <span className="mt-2.5 text-xs text-white/55">添加</span>
           </div>
         </motion.div>
       )}
+
+      {/* Sleek Frosted Right-Click Context Menu */}
+      <AnimatePresence>
+        {contextMenu && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -2 }}
+            transition={{ duration: 0.14, ease: EASE_FLUID }}
+            style={{ left: contextMenu.x, top: contextMenu.y, transformOrigin: 'top left' }}
+            onMouseDown={(e) => e.stopPropagation()}
+            role="menu"
+            className="glass-popover fixed z-50 w-44 rounded-[16px] bg-white/88 p-1.5 text-slate-800 shadow-[0_18px_48px_rgba(2,6,23,0.28)] ring-1 ring-black/[0.08] dark:bg-[#1a1d24]/88 dark:text-slate-100 dark:ring-white/[0.1]"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                openExternalUrl(contextMenu.bookmark.url);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+              <span>新标签页打开</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                void handleCopyBookmarkUrl(contextMenu.bookmark.url, contextMenu.bookmark.title);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+            >
+              <Copy className="h-3.5 w-3.5 text-slate-400" />
+              <span>复制链接</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onEditBookmark(contextMenu.bookmark);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 text-slate-400" />
+              <span>编辑捷径</span>
+            </button>
+
+            <div className="my-1 border-t border-slate-100 dark:border-white/[0.08]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onDeleteBookmark(contextMenu.bookmark.id);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>删除捷径</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -33,7 +33,16 @@ import {
   WallpaperConfig,
   WidgetType,
 } from '../types/startpage';
-import { EASE_FLUID, SPRING_CRISP, TRANSITION_FAST } from '../utils/motion';
+import {
+  EASE_FLUID,
+  MODAL_3D_EXIT,
+  MODAL_3D_HOVER_CLOSE,
+  MODAL_3D_IDLE,
+  MODAL_3D_INITIAL,
+  SPRING_CRISP,
+  SPRING_MODAL,
+  TRANSITION_FAST,
+} from '../utils/motion';
 import {
   compressWallpaperImage,
   exportStateAsJson,
@@ -329,36 +338,10 @@ export function SettingsDrawer({
           onClick={onClose}
         >
           <motion.section
-            initial={{ opacity: 0, scale: 0.94, y: 16, rotateX: 4, rotateY: 0, rotateZ: 0 }}
-            animate={
-              isHoveringClose
-                ? {
-                    opacity: 1,
-                    scale: 0.985,
-                    y: 2,
-                    rotateX: 2.2,
-                    rotateY: -2.6,
-                    rotateZ: -0.75,
-                  }
-                : {
-                    opacity: 1,
-                    scale: 1,
-                    y: 0,
-                    rotateX: 0,
-                    rotateY: 0,
-                    rotateZ: 0,
-                  }
-            }
-            exit={{
-              opacity: 0,
-              scale: 0.91,
-              y: 16,
-              rotateX: 5.5,
-              rotateY: -4.2,
-              rotateZ: -1.1,
-              transition: { duration: 0.22, ease: EASE_FLUID },
-            }}
-            transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.85 }}
+            initial={MODAL_3D_INITIAL}
+            animate={isHoveringClose ? MODAL_3D_HOVER_CLOSE : MODAL_3D_IDLE}
+            exit={MODAL_3D_EXIT}
+            transition={SPRING_MODAL}
             onClick={(e) => e.stopPropagation()}
             style={{ transformStyle: 'preserve-3d' }}
             className={`relative flex h-[min(84vh,690px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] shadow-[0_28px_80px_rgba(2,6,23,0.28)] ring-1 ring-black/[0.08] transition-colors duration-200 dark:ring-white/[0.1] will-change-transform ${
@@ -477,32 +460,112 @@ export function SettingsDrawer({
                     </div>
 
                     {/* Section: 搜索 */}
-                    {matchesQuery('搜索', '模糊', '背景', '聚焦') && (
+                    {matchesQuery('搜索', '模糊', '背景', '聚焦', '历史', '记录', '清空', 'Tab', '引擎') && (
                       <div>
                         <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
                           搜索
                         </h3>
                         <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
-                            <div>
-                              <div className="text-[14px] text-slate-900 dark:text-slate-100">
-                                聚焦搜索框时自动模糊背景
+                          {matchesQuery('搜索', '模糊', '背景', '聚焦') && (
+                            <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <div>
+                                <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                  聚焦搜索框时自动模糊背景
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400">
+                                  点击搜索栏时平滑虚化壁纸，提升输入专注感
+                                </div>
                               </div>
-                              <div className="mt-0.5 text-xs text-slate-400">
-                                点击搜索栏时平滑虚化壁纸，提升输入专注感
+                              <LimeSwitch
+                                checked={state.blurOnSearchFocus}
+                                ariaLabel="聚焦搜索框时自动模糊背景"
+                                onToggle={() =>
+                                  onUpdateState((prev) => ({
+                                    ...prev,
+                                    blurOnSearchFocus: !prev.blurOnSearchFocus,
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
+
+                          {matchesQuery('搜索', '清空', '自动') && (
+                            <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <span className="text-[14px] text-slate-900 dark:text-slate-100">
+                                自动清空搜索栏
+                              </span>
+                              <LimeSwitch
+                                checked={state.autoClearSearch}
+                                ariaLabel="自动清空搜索栏"
+                                onToggle={() =>
+                                  onUpdateState((prev) => ({
+                                    ...prev,
+                                    autoClearSearch: !prev.autoClearSearch,
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
+
+                          {matchesQuery('搜索', '历史', '记录') && (
+                            <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <div className="min-w-0">
+                                <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                  搜索历史记录
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400">
+                                  聚焦空搜索栏时展示最近搜索，仅保存在本地
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                {state.searchHistory.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onUpdateState((prev) => ({ ...prev, searchHistory: [] }));
+                                      onNotify('已清空搜索历史');
+                                    }}
+                                    className="text-xs text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    清空 ({state.searchHistory.length})
+                                  </button>
+                                )}
+                                <LimeSwitch
+                                  checked={state.enableSearchHistory}
+                                  ariaLabel="搜索历史记录"
+                                  onToggle={() =>
+                                    onUpdateState((prev) => ({
+                                      ...prev,
+                                      enableSearchHistory: !prev.enableSearchHistory,
+                                    }))
+                                  }
+                                />
                               </div>
                             </div>
-                            <LimeSwitch
-                              checked={state.blurOnSearchFocus}
-                              ariaLabel="聚焦搜索框时自动模糊背景"
-                              onToggle={() =>
-                                onUpdateState((prev) => ({
-                                  ...prev,
-                                  blurOnSearchFocus: !prev.blurOnSearchFocus,
-                                }))
-                              }
-                            />
-                          </div>
+                          )}
+
+                          {matchesQuery('搜索', 'Tab', '切换', '引擎') && (
+                            <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <div>
+                                <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                  搜索栏内按 Tab 切换搜索引擎
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400">
+                                  聚焦搜索框时按 Tab / Shift+Tab 顺次切换引擎
+                                </div>
+                              </div>
+                              <LimeSwitch
+                                checked={state.tabSwitchesEngine}
+                                ariaLabel="搜索栏内按 Tab 切换搜索引擎"
+                                onToggle={() =>
+                                  onUpdateState((prev) => ({
+                                    ...prev,
+                                    tabSwitchesEngine: !prev.tabSwitchesEngine,
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1335,13 +1398,15 @@ export function SettingsDrawer({
                       </h3>
                       <div className="divide-y divide-slate-100 rounded-[14px] bg-white px-4.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:divide-slate-800 dark:bg-[#1e2128]">
                         {[
-                          { label: '切换纯净搜索与图标网格', key: 'Tab' },
+                          { label: '切换纯净搜索与图标网格', key: 'Tab / 双击空白' },
                           { label: '快速聚焦全能搜索框', key: '/' },
+                          { label: '搜索栏内顺次切换搜索引擎', key: 'Tab' },
                           { label: '快速切换第 1~9 个搜索引擎', key: 'Alt+1~9' },
+                          { label: '捷径快捷菜单（复制/编辑/删除）', key: '右键图标' },
                           { label: '关闭弹窗或返回纯净模式', key: 'Esc' },
                         ].map((item) => (
                           <div
-                            key={item.key}
+                            key={item.label}
                             className="flex items-center justify-between py-3 text-[13px] text-slate-700 dark:text-slate-300"
                           >
                             <span>{item.label}</span>

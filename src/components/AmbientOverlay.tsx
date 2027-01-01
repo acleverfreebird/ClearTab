@@ -43,8 +43,27 @@ const SAKURA_PALETTES: [string, string][] = [
   ['#fff5f8', '#fda4af'],
 ];
 
-function SnowCanvas() {
+function useParticleCanvas<T>(
+  setup: (
+    ctx: CanvasRenderingContext2D,
+    getSize: () => { width: number; height: number }
+  ) => {
+    getTargetCount: (width: number) => number;
+    createParticle: (randomY: boolean) => T;
+    stepAndDraw: (
+      ctx: CanvasRenderingContext2D,
+      particles: T[],
+      dt: number,
+      elapsed: number,
+      width: number,
+      height: number,
+      reducedMotion: boolean
+    ) => void;
+  }
+) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,41 +76,10 @@ function SnowCanvas() {
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Pre-render a crisp luminous soft-edged snow sprite once for 120fps performance
-    const spriteSize = 32;
-    const sprite = document.createElement('canvas');
-    sprite.width = spriteSize;
-    sprite.height = spriteSize;
-    const sCtx = sprite.getContext('2d');
-    if (sCtx) {
-      const half = spriteSize / 2;
-      const grad = sCtx.createRadialGradient(half, half, 0, half, half, half);
-      grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.85)');
-      grad.addColorStop(0.75, 'rgba(240, 248, 255, 0.25)');
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      sCtx.fillStyle = grad;
-      sCtx.fillRect(0, 0, spriteSize, spriteSize);
-    }
-
-    const createFlake = (randomY: boolean): SnowFlake => {
-      const depth = Math.random(); // 0 = far, 1 = near
-      const radius = 1.1 + depth * depth * 3.6;
-      return {
-        x: Math.random() * width,
-        y: randomY ? Math.random() * height : -radius * 3 - Math.random() * 40,
-        radius,
-        speedY: 16 + depth * 42,
-        driftAmp: 10 + depth * 22,
-        driftFreq: 0.35 + Math.random() * 0.55,
-        phase: Math.random() * Math.PI * 2,
-        opacity: 0.32 + depth * 0.6,
-        windBias: -4 + Math.random() * 14,
-      };
-    };
-
-    const getTargetCount = (w: number) => Math.max(48, Math.min(115, Math.round(w / 14)));
-    let flakes: SnowFlake[] = Array.from({ length: getTargetCount(width) }, () => createFlake(true));
+    const engine = setupRef.current(ctx, () => ({ width, height }));
+    let particles: T[] = Array.from({ length: engine.getTargetCount(width) }, () =>
+      engine.createParticle(true)
+    );
 
     const resize = () => {
       width = window.innerWidth;
@@ -103,11 +91,11 @@ function SnowCanvas() {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const target = getTargetCount(width);
-      if (flakes.length < target) {
-        while (flakes.length < target) flakes.push(createFlake(true));
-      } else if (flakes.length > target) {
-        flakes = flakes.slice(0, target);
+      const target = engine.getTargetCount(width);
+      if (particles.length < target) {
+        while (particles.length < target) particles.push(engine.createParticle(true));
+      } else if (particles.length > target) {
+        particles = particles.slice(0, target);
       }
     };
 
@@ -121,31 +109,10 @@ function SnowCanvas() {
     const drawFrame = (now: number) => {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
-      if (!prefersReducedMotion) {
-        elapsed += dt;
-      }
+      if (!prefersReducedMotion) elapsed += dt;
 
       ctx.clearRect(0, 0, width, height);
-
-      for (let i = 0; i < flakes.length; i++) {
-        const f = flakes[i];
-        if (!prefersReducedMotion) {
-          f.y += f.speedY * dt;
-          f.x += (f.windBias + Math.sin(elapsed * f.driftFreq + f.phase) * f.driftAmp) * dt;
-
-          if (f.y > height + f.radius * 3) {
-            flakes[i] = createFlake(false);
-            continue;
-          }
-          if (f.x < -20) f.x = width + 20;
-          if (f.x > width + 20) f.x = -20;
-        }
-
-        const drawSize = f.radius * 2.8;
-        ctx.globalAlpha = f.opacity;
-        ctx.drawImage(sprite, f.x - drawSize / 2, f.y - drawSize / 2, drawSize, drawSize);
-      }
-      ctx.globalAlpha = 1;
+      engine.stepAndDraw(ctx, particles, dt, elapsed, width, height, prefersReducedMotion);
 
       if (!prefersReducedMotion && !document.hidden) {
         rafId = window.requestAnimationFrame(drawFrame);
@@ -170,24 +137,74 @@ function SnowCanvas() {
     };
   }, []);
 
+  return canvasRef;
+}
+
+function SnowCanvas() {
+  const canvasRef = useParticleCanvas<SnowFlake>((_ctx, getSize) => {
+    const spriteSize = 32;
+    const sprite = document.createElement('canvas');
+    sprite.width = spriteSize;
+    sprite.height = spriteSize;
+    const sCtx = sprite.getContext('2d');
+    if (sCtx) {
+      const half = spriteSize / 2;
+      const grad = sCtx.createRadialGradient(half, half, 0, half, half, half);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.85)');
+      grad.addColorStop(0.75, 'rgba(240, 248, 255, 0.25)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, spriteSize, spriteSize);
+    }
+
+    const createParticle = (randomY: boolean): SnowFlake => {
+      const { width, height } = getSize();
+      const depth = Math.random();
+      const radius = 1.1 + depth * depth * 3.6;
+      return {
+        x: Math.random() * width,
+        y: randomY ? Math.random() * height : -radius * 3 - Math.random() * 40,
+        radius,
+        speedY: 16 + depth * 42,
+        driftAmp: 10 + depth * 22,
+        driftFreq: 0.35 + Math.random() * 0.55,
+        phase: Math.random() * Math.PI * 2,
+        opacity: 0.32 + depth * 0.6,
+        windBias: -4 + Math.random() * 14,
+      };
+    };
+
+    return {
+      getTargetCount: (w) => Math.max(48, Math.min(115, Math.round(w / 14))),
+      createParticle,
+      stepAndDraw: (ctx, flakes, dt, elapsed, width, height, reducedMotion) => {
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          if (!reducedMotion) {
+            f.y += f.speedY * dt;
+            f.x += (f.windBias + Math.sin(elapsed * f.driftFreq + f.phase) * f.driftAmp) * dt;
+            if (f.y > height + f.radius * 3) {
+              flakes[i] = createParticle(false);
+              continue;
+            }
+            if (f.x < -20) f.x = width + 20;
+            if (f.x > width + 20) f.x = -20;
+          }
+          const drawSize = f.radius * 2.8;
+          ctx.globalAlpha = f.opacity;
+          ctx.drawImage(sprite, f.x - drawSize / 2, f.y - drawSize / 2, drawSize, drawSize);
+        }
+        ctx.globalAlpha = 1;
+      },
+    };
+  });
+
   return <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />;
 }
 
 function SakuraCanvas() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    // Pre-render 4 delicate notched cherry-blossom petal sprites for silky GPU-like canvas draws
+  const canvasRef = useParticleCanvas<SakuraPetal>((_ctx, getSize) => {
     const petalSprites = SAKURA_PALETTES.map(([light, deep]) => {
       const s = 48;
       const off = document.createElement('canvas');
@@ -202,7 +219,6 @@ function SakuraCanvas() {
         grad.addColorStop(1, '#f472b6');
 
         oCtx.beginPath();
-        // Rounded base tapering up to classic sakura twin-lobe notch
         oCtx.moveTo(0, 16);
         oCtx.bezierCurveTo(-13, 10, -15, -8, -5, -16);
         oCtx.quadraticCurveTo(-1.5, -18, 0, -11.5);
@@ -212,8 +228,6 @@ function SakuraCanvas() {
 
         oCtx.fillStyle = grad;
         oCtx.fill();
-
-        // Subtle luminous rim highlight
         oCtx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
         oCtx.lineWidth = 0.9;
         oCtx.stroke();
@@ -221,7 +235,8 @@ function SakuraCanvas() {
       return off;
     });
 
-    const createPetal = (randomY: boolean): SakuraPetal => {
+    const createParticle = (randomY: boolean): SakuraPetal => {
+      const { width, height } = getSize();
       const depth = Math.random();
       const size = 9 + depth * 11;
       return {
@@ -242,91 +257,35 @@ function SakuraCanvas() {
       };
     };
 
-    const getTargetCount = (w: number) => Math.max(24, Math.min(54, Math.round(w / 32)));
-    let petals: SakuraPetal[] = Array.from({ length: getTargetCount(width) }, () => createPetal(true));
-
-    const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const target = getTargetCount(width);
-      if (petals.length < target) {
-        while (petals.length < target) petals.push(createPetal(true));
-      } else if (petals.length > target) {
-        petals = petals.slice(0, target);
-      }
-    };
-
-    resize();
-    window.addEventListener('resize', resize);
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let elapsed = 0;
-
-    const drawFrame = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-      if (!prefersReducedMotion) {
-        elapsed += dt;
-      }
-
-      ctx.clearRect(0, 0, width, height);
-
-      for (let i = 0; i < petals.length; i++) {
-        const p = petals[i];
-        if (!prefersReducedMotion) {
-          p.y += p.speedY * dt;
-          p.x += (p.speedX + Math.sin(elapsed * p.swayFreq + p.phase) * p.swayAmp) * dt;
-          p.rotation += p.rotationSpeed * dt;
-          p.flip += p.flipSpeed * dt;
-
-          if (p.y > height + 36 || p.x > width + 80) {
-            petals[i] = createPetal(false);
-            continue;
+    return {
+      getTargetCount: (w) => Math.max(24, Math.min(54, Math.round(w / 32))),
+      createParticle,
+      stepAndDraw: (ctx, petals, dt, elapsed, width, height, reducedMotion) => {
+        for (let i = 0; i < petals.length; i++) {
+          const p = petals[i];
+          if (!reducedMotion) {
+            p.y += p.speedY * dt;
+            p.x += (p.speedX + Math.sin(elapsed * p.swayFreq + p.phase) * p.swayAmp) * dt;
+            p.rotation += p.rotationSpeed * dt;
+            p.flip += p.flipSpeed * dt;
+            if (p.y > height + 36 || p.x > width + 80) {
+              petals[i] = createParticle(false);
+              continue;
+            }
           }
+          const scaleY = 0.35 + Math.abs(Math.cos(p.flip)) * 0.65;
+          const sprite = petalSprites[p.paletteIndex];
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rotation);
+          ctx.scale(1, scaleY);
+          ctx.globalAlpha = p.opacity;
+          ctx.drawImage(sprite, -p.size / 2, -p.size / 2, p.size, p.size);
+          ctx.restore();
         }
-
-        const scaleY = 0.35 + Math.abs(Math.cos(p.flip)) * 0.65;
-        const sprite = petalSprites[p.paletteIndex];
-
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
-        ctx.scale(1, scaleY);
-        ctx.globalAlpha = p.opacity;
-        ctx.drawImage(sprite, -p.size / 2, -p.size / 2, p.size, p.size);
-        ctx.restore();
-      }
-
-      if (!prefersReducedMotion && !document.hidden) {
-        rafId = window.requestAnimationFrame(drawFrame);
-      }
+      },
     };
-
-    const handleVisibility = () => {
-      if (!document.hidden && !prefersReducedMotion) {
-        lastTime = performance.now();
-        window.cancelAnimationFrame(rafId);
-        rafId = window.requestAnimationFrame(drawFrame);
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    rafId = window.requestAnimationFrame(drawFrame);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, []);
+  });
 
   return <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />;
 }

@@ -1,20 +1,21 @@
-import { Image as ImageIcon, LayoutGrid } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { BookmarkItem } from '../types/startpage';
 import { EASE_FLUID, TRANSITION_FAST } from '../utils/motion';
 import { BookmarkIconGlyph } from './BookmarkIconGlyph';
+import { GradientIconSvg } from './GradientIcons';
 
 interface FocusDockProps {
   bookmarks: BookmarkItem[];
   isSearchFocused: boolean;
   isGridActive: boolean;
   onToggleGrid: () => void;
+  onShuffleWallpaper: () => void;
   onOpenWallpaper: () => void;
 }
 
 /**
- * Persistent LimeStart floating dock anchored peacefully at bottom
+ * Persistent LimeStart floating squircle dock anchored peacefully at bottom
  * across both Focus Mode and Grid Mode.
  */
 export function FocusDock({
@@ -22,6 +23,7 @@ export function FocusDock({
   isSearchFocused,
   isGridActive,
   onToggleGrid,
+  onShuffleWallpaper,
   onOpenWallpaper,
 }: FocusDockProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -42,7 +44,7 @@ export function FocusDock({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 2 }}
           transition={{ duration: 0.14, ease: EASE_FLUID }}
-          className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg backdrop-blur-md"
+          className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-950/84 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md"
         >
           {label}
         </motion.span>
@@ -50,7 +52,8 @@ export function FocusDock({
     </AnimatePresence>
   );
 
-  const wallpaperIdx = bookmarks.length + 1;
+  const shuffleIdx = bookmarks.length + 1;
+  const wallpaperIdx = bookmarks.length + 2;
 
   return (
     <motion.nav
@@ -62,9 +65,9 @@ export function FocusDock({
       }}
       whileHover={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.26, ease: EASE_FLUID }}
-      className="flex max-w-full items-center gap-2 rounded-2xl border border-white/14 bg-slate-950/32 px-2.5 py-2 shadow-[0_10px_32px_rgba(2,6,23,0.26)] backdrop-blur-xl"
+      className="glass-dock flex max-w-full items-center gap-2.5 rounded-[22px] px-3 py-2.5"
     >
-      {/* Index 0: Grid Mode Toggle */}
+      {/* Index 0: LimeStart 3x3 Gradient Grid Mode Toggle */}
       <div className="relative shrink-0" onMouseEnter={() => setHoveredIdx(0)}>
         {renderTooltip(0, isGridActive ? '返回搜索视图 (Esc)' : '展开全部网址与组件 (Tab)')}
         <motion.button
@@ -74,22 +77,24 @@ export function FocusDock({
           whileTap={{ scale: 0.95 }}
           transition={TRANSITION_FAST}
           aria-label={isGridActive ? '返回搜索视图' : '展开全部网址与组件'}
-          className={`flex h-10 w-10 items-center justify-center rounded-xl shadow-[0_3px_12px_rgba(2,6,23,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform ${
-            isGridActive
-              ? 'bg-indigo-500 text-white'
-              : 'bg-white/95 text-indigo-600'
-          }`}
+          className="block rounded-[13px] drop-shadow-[0_2px_6px_rgba(2,6,23,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
         >
-          <LayoutGrid className="h-5 w-5" />
+          <span
+            className={`squircle-clip flex h-[42px] w-[42px] items-center justify-center rounded-[13px] transition-colors duration-200 ${
+              isGridActive ? 'bg-indigo-500' : 'bg-[#eeeeef]/96'
+            }`}
+          >
+            <GradientIconSvg
+              iconKey="appgrid"
+              gradient={isGridActive ? ['#ffffff', '#e0e7ff'] : ['#5ea8fc', '#9078f6']}
+              className="h-[22px] w-[22px]"
+            />
+          </span>
         </motion.button>
       </div>
 
-      {bookmarks.length > 0 && (
-        <span className="h-6 w-px shrink-0 bg-white/15" aria-hidden="true" />
-      )}
-
-      {/* Indices 1..N: Quick Favorite Tiles */}
-      <div className="flex items-center gap-2">
+      {/* Indices 1..N: Quick Favorite Squircle Tiles */}
+      <div className="flex items-center gap-2.5">
         {bookmarks.map((bm, idx) => {
           const itemIdx = idx + 1;
           return (
@@ -107,7 +112,7 @@ export function FocusDock({
                 animate={getWaveMotion(itemIdx)}
                 whileTap={{ scale: 0.95 }}
                 transition={TRANSITION_FAST}
-                className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
+                className="block rounded-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
               >
                 <BookmarkIconGlyph bookmark={bm} size="md" />
               </motion.a>
@@ -116,11 +121,27 @@ export function FocusDock({
         })}
       </div>
 
-      <span className="h-6 w-px shrink-0 bg-white/15" aria-hidden="true" />
+      {/* Quick Shuffle Wallpaper */}
+      <div className="relative shrink-0" onMouseEnter={() => setHoveredIdx(shuffleIdx)}>
+        {renderTooltip(shuffleIdx, '随机切换一张壁纸')}
+        <motion.button
+          type="button"
+          onClick={onShuffleWallpaper}
+          animate={getWaveMotion(shuffleIdx)}
+          whileTap={{ scale: 0.95 }}
+          transition={TRANSITION_FAST}
+          aria-label="随机切换壁纸"
+          className="block rounded-[13px] drop-shadow-[0_2px_6px_rgba(2,6,23,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
+        >
+          <span className="squircle-clip flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#eeeeef]/96">
+            <GradientIconSvg iconKey="shuffle" className="h-[22px] w-[22px]" />
+          </span>
+        </motion.button>
+      </div>
 
-      {/* Last Index: Wallpaper Studio */}
+      {/* Last Index: Wallpaper Studio (LimeStart Photo-Folder Gradient Icon) */}
       <div className="relative shrink-0" onMouseEnter={() => setHoveredIdx(wallpaperIdx)}>
-        {renderTooltip(wallpaperIdx, '更换壁纸与外观')}
+        {renderTooltip(wallpaperIdx, '壁纸与氛围偏好')}
         <motion.button
           type="button"
           onClick={onOpenWallpaper}
@@ -128,9 +149,11 @@ export function FocusDock({
           whileTap={{ scale: 0.95 }}
           transition={TRANSITION_FAST}
           aria-label="自定义壁纸与外观"
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 text-lime-600 shadow-[0_3px_12px_rgba(2,6,23,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
+          className="block rounded-[13px] drop-shadow-[0_2px_6px_rgba(2,6,23,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 will-change-transform"
         >
-          <ImageIcon className="h-5 w-5" />
+          <span className="squircle-clip flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-[#eeeeef]/96">
+            <GradientIconSvg iconKey="wallpaper" className="h-[22px] w-[22px]" />
+          </span>
         </motion.button>
       </div>
     </motion.nav>

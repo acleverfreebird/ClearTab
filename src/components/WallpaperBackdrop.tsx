@@ -118,7 +118,7 @@ export function WallpaperBackdrop({
                 transition={{ duration: 0.36, ease: EASE_FLUID }}
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover will-change-[opacity]"
                 style={{
-                  filter: `blur(${Math.max(16, wallpaper.blur + 12)}px)`,
+                  filter: `blur(${Math.max(16, wallpaper.blur + 12)}px) saturate(1.22)`,
                   transform: 'scale(1.06)',
                 }}
               />

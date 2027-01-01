@@ -1,24 +1,183 @@
 import { DEFAULT_STATE } from '../data/defaults';
-import { StartpageState, WidgetConfig } from '../types/startpage';
+import {
+  BookmarkGroup,
+  BookmarkIconMode,
+  BookmarkItem,
+  SearchEngine,
+  StartpageState,
+  TodoItem,
+  WallpaperSourceType,
+  WeatherCity,
+  WidgetConfig,
+} from '../types/startpage';
 
 const STORAGE_KEY = 'limedock_startpage_state_v1';
+
+const VALID_ICON_MODES = new Set<BookmarkIconMode>(['favicon', 'monogram', 'icon']);
+const VALID_WALLPAPER_TYPES = new Set<WallpaperSourceType>(['preset', 'gradient', 'upload', 'url']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sanitizeGroups(incoming: unknown): BookmarkGroup[] {
+  if (!Array.isArray(incoming)) return DEFAULT_STATE.bookmarkGroups;
+  const valid: BookmarkGroup[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    valid.push({ id, name });
+  }
+  return valid.length > 0 ? valid : DEFAULT_STATE.bookmarkGroups;
+}
+
+function sanitizeBookmarks(incoming: unknown, groups: BookmarkGroup[]): BookmarkItem[] {
+  if (!Array.isArray(incoming)) return DEFAULT_STATE.bookmarks;
+  const fallbackGroupId = groups[0].id;
+  const groupIds = new Set(groups.map((g) => g.id));
+  const valid: BookmarkItem[] = [];
+  const seen = new Set<string>();
+
+  for (const item of incoming) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const title = typeof item.title === 'string' ? item.title.trim() : '';
+    const url = typeof item.url === 'string' ? item.url.trim() : '';
+    if (!id || !title || !url || seen.has(id)) continue;
+    seen.add(id);
+
+    const groupId =
+      typeof item.groupId === 'string' && groupIds.has(item.groupId)
+        ? item.groupId
+        : fallbackGroupId;
+    const iconMode: BookmarkIconMode = VALID_ICON_MODES.has(item.iconMode as BookmarkIconMode)
+      ? (item.iconMode as BookmarkIconMode)
+      : 'favicon';
+    const color =
+      typeof item.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.color)
+        ? item.color
+        : '#475569';
+
+    valid.push({
+      id,
+      groupId,
+      title,
+      url,
+      iconMode,
+      iconKey: typeof item.iconKey === 'string' ? item.iconKey : undefined,
+      color,
+    });
+  }
+
+  return valid;
+}
+
+function sanitizeEngines(incoming: unknown): SearchEngine[] {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    return DEFAULT_STATE.engines;
+  }
+
+  const valid: SearchEngine[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const urlTemplate = typeof item.urlTemplate === 'string' ? item.urlTemplate.trim() : '';
+    if (!id || !name || !urlTemplate || seen.has(id)) continue;
+    seen.add(id);
+    valid.push({
+      id,
+      name,
+      urlTemplate,
+      placeholder:
+        typeof item.placeholder === 'string' && item.placeholder.trim()
+          ? item.placeholder
+          : `使用 ${name} 搜索`,
+      shortLabel:
+        typeof item.shortLabel === 'string' && item.shortLabel.trim()
+          ? item.shortLabel
+          : name.slice(0, 2).toUpperCase(),
+      accent: typeof item.accent === 'string' ? item.accent : '#475569',
+      isCustom: Boolean(item.isCustom),
+    });
+  }
+
+  if (valid.length === 0) return DEFAULT_STATE.engines;
+
+  const isLegacyUnmodifiedEngines =
+    valid.every((e) => !e.isCustom) &&
+    !valid.some((e) => e.id === 'yandex' || e.id === 'duckduckgo');
+
+  return isLegacyUnmodifiedEngines ? DEFAULT_STATE.engines : valid;
+}
+
+function sanitizeTodos(incoming: unknown): TodoItem[] {
+  if (!Array.isArray(incoming)) return DEFAULT_STATE.todos;
+  const valid: TodoItem[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const text = typeof item.text === 'string' ? item.text.trim() : '';
+    if (!id || !text || seen.has(id)) continue;
+    seen.add(id);
+    valid.push({
+      id,
+      text,
+      done: Boolean(item.done),
+      createdAt:
+        typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+          ? item.createdAt
+          : Date.now(),
+    });
+  }
+  return valid;
+}
+
+function sanitizeWeatherCity(incoming: unknown): WeatherCity {
+  if (!isRecord(incoming)) return DEFAULT_STATE.weatherCity;
+  const name = typeof incoming.name === 'string' ? incoming.name.trim() : '';
+  const latitude = Number(incoming.latitude);
+  const longitude = Number(incoming.longitude);
+  if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return DEFAULT_STATE.weatherCity;
+  }
+  return {
+    name,
+    country: typeof incoming.country === 'string' ? incoming.country : '',
+    admin1: typeof incoming.admin1 === 'string' ? incoming.admin1 : undefined,
+    latitude,
+    longitude,
+  };
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
 
 function mergeWidgets(incoming?: WidgetConfig[]): WidgetConfig[] {
   if (!Array.isArray(incoming) || incoming.length === 0) {
     return DEFAULT_STATE.widgets;
   }
-  const knownIds = new Set(DEFAULT_STATE.widgets.map((w) => w.id));
+  const knownMap = new Map(DEFAULT_STATE.widgets.map((w) => [w.id, w]));
   const seen = new Set<string>();
   const valid: WidgetConfig[] = [];
 
   for (const item of incoming) {
-    if (item && knownIds.has(item.id) && !seen.has(item.id)) {
-      const base = DEFAULT_STATE.widgets.find((w) => w.id === item.id)!;
-      valid.push({
-        ...base,
-        enabled: Boolean(item.enabled),
-      });
-      seen.add(item.id);
+    if (isRecord(item) && typeof item.id === 'string' && !seen.has(item.id)) {
+      const base = knownMap.get(item.id as WidgetConfig['id']);
+      if (base) {
+        valid.push({
+          ...base,
+          enabled: Boolean(item.enabled),
+        });
+        seen.add(base.id);
+      }
     }
   }
 
@@ -33,78 +192,87 @@ function mergeWidgets(incoming?: WidgetConfig[]): WidgetConfig[] {
 }
 
 export function hydrateState(raw: unknown): StartpageState {
-  if (!raw || typeof raw !== 'object') return DEFAULT_STATE;
-  const parsed = raw as Partial<StartpageState>;
+  if (!isRecord(raw)) return DEFAULT_STATE;
 
-  const groups =
-    Array.isArray(parsed.bookmarkGroups) && parsed.bookmarkGroups.length > 0
-      ? parsed.bookmarkGroups
-      : DEFAULT_STATE.bookmarkGroups;
+  const groups = sanitizeGroups(raw.bookmarkGroups);
+  const activeGroupId =
+    typeof raw.activeGroupId === 'string' && groups.some((g) => g.id === raw.activeGroupId)
+      ? raw.activeGroupId
+      : groups[0].id;
 
-  const activeGroupId = groups.some((g) => g.id === parsed.activeGroupId)
-    ? (parsed.activeGroupId as string)
-    : groups[0].id;
+  const engines = sanitizeEngines(raw.engines);
+  const activeEngineId =
+    typeof raw.activeEngineId === 'string' && engines.some((e) => e.id === raw.activeEngineId)
+      ? raw.activeEngineId
+      : engines[1]?.id ?? engines[0].id;
 
-  const incomingEngines =
-    Array.isArray(parsed.engines) && parsed.engines.length > 0 ? parsed.engines : null;
-  const isLegacyUnmodifiedEngines =
-    incomingEngines &&
-    incomingEngines.every((e) => !e.isCustom) &&
-    !incomingEngines.some((e) => e.id === 'yandex' || e.id === 'duckduckgo');
+  const rawClock = isRecord(raw.clock) ? raw.clock : {};
+  const rawWallpaper = isRecord(raw.wallpaper) ? raw.wallpaper : {};
+  const wallpaperType: WallpaperSourceType = VALID_WALLPAPER_TYPES.has(
+    rawWallpaper.type as WallpaperSourceType
+  )
+    ? (rawWallpaper.type as WallpaperSourceType)
+    : DEFAULT_STATE.wallpaper.type;
 
-  const engines =
-    !incomingEngines || isLegacyUnmodifiedEngines
-      ? DEFAULT_STATE.engines
-      : incomingEngines;
-
-  const activeEngineId = engines.some((e) => e.id === parsed.activeEngineId)
-    ? (parsed.activeEngineId as string)
-    : engines[1]?.id ?? engines[0].id;
+  const rawBlur = Number(rawWallpaper.blur);
+  const rawDim = Number(rawWallpaper.dim);
 
   return {
-    ...DEFAULT_STATE,
-    ...parsed,
     version: 1,
-    defaultViewMode: parsed.defaultViewMode === 'grid' ? 'grid' : 'focus',
-    drawerTheme: parsed.drawerTheme === 'dark' ? 'dark' : 'light',
+    defaultViewMode: raw.defaultViewMode === 'grid' ? 'grid' : 'focus',
+    drawerTheme: raw.drawerTheme === 'dark' ? 'dark' : 'light',
     gridColumns:
-      parsed.gridColumns === 4 || parsed.gridColumns === 5 || parsed.gridColumns === 6
-        ? parsed.gridColumns
+      raw.gridColumns === 4 || raw.gridColumns === 5 || raw.gridColumns === 6
+        ? raw.gridColumns
         : DEFAULT_STATE.gridColumns,
-    showFocusDock:
-      typeof parsed.showFocusDock === 'boolean'
-        ? parsed.showFocusDock
-        : DEFAULT_STATE.showFocusDock,
-    blurOnSearchFocus:
-      typeof parsed.blurOnSearchFocus === 'boolean'
-        ? parsed.blurOnSearchFocus
-        : DEFAULT_STATE.blurOnSearchFocus,
+    showFocusWeather: readBoolean(raw.showFocusWeather, DEFAULT_STATE.showFocusWeather),
+    showFocusQuote: readBoolean(raw.showFocusQuote, DEFAULT_STATE.showFocusQuote),
+    showFocusDock: readBoolean(raw.showFocusDock, DEFAULT_STATE.showFocusDock),
+    blurOnSearchFocus: readBoolean(raw.blurOnSearchFocus, DEFAULT_STATE.blurOnSearchFocus),
+    enableSearchHistory: readBoolean(raw.enableSearchHistory, DEFAULT_STATE.enableSearchHistory),
+    autoClearSearch: readBoolean(raw.autoClearSearch, DEFAULT_STATE.autoClearSearch),
+    tabSwitchesEngine: readBoolean(raw.tabSwitchesEngine, DEFAULT_STATE.tabSwitchesEngine),
+    searchHistory: Array.isArray(raw.searchHistory)
+      ? raw.searchHistory
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .slice(0, 12)
+      : DEFAULT_STATE.searchHistory,
     ambientEffect:
-      parsed.ambientEffect === 'snow' ||
-      parsed.ambientEffect === 'lantern' ||
-      parsed.ambientEffect === 'sakura'
-        ? parsed.ambientEffect
+      raw.ambientEffect === 'snow' ||
+      raw.ambientEffect === 'lantern' ||
+      raw.ambientEffect === 'sakura'
+        ? raw.ambientEffect
         : 'none',
     clock: {
-      ...DEFAULT_STATE.clock,
-      ...(parsed.clock ?? {}),
+      use24Hour: readBoolean(rawClock.use24Hour, DEFAULT_STATE.clock.use24Hour),
+      showSeconds: readBoolean(rawClock.showSeconds, DEFAULT_STATE.clock.showSeconds),
+      showDate: readBoolean(rawClock.showDate, DEFAULT_STATE.clock.showDate),
     },
     wallpaper: {
-      ...DEFAULT_STATE.wallpaper,
-      ...(parsed.wallpaper ?? {}),
-      blur: Math.min(24, Math.max(0, Number(parsed.wallpaper?.blur ?? DEFAULT_STATE.wallpaper.blur))),
-      dim: Math.min(75, Math.max(0, Number(parsed.wallpaper?.dim ?? DEFAULT_STATE.wallpaper.dim))),
+      type: wallpaperType,
+      value:
+        typeof rawWallpaper.value === 'string' && rawWallpaper.value.trim()
+          ? rawWallpaper.value
+          : DEFAULT_STATE.wallpaper.value,
+      blur: Number.isFinite(rawBlur)
+        ? Math.min(24, Math.max(0, rawBlur))
+        : DEFAULT_STATE.wallpaper.blur,
+      dim: Number.isFinite(rawDim)
+        ? Math.min(75, Math.max(0, rawDim))
+        : DEFAULT_STATE.wallpaper.dim,
+      vignette: readBoolean(rawWallpaper.vignette, DEFAULT_STATE.wallpaper.vignette),
     },
     engines,
     activeEngineId,
     bookmarkGroups: groups,
     activeGroupId,
-    bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : DEFAULT_STATE.bookmarks,
-    widgets: mergeWidgets(parsed.widgets),
-    todos: Array.isArray(parsed.todos) ? parsed.todos : DEFAULT_STATE.todos,
-    noteContent: typeof parsed.noteContent === 'string' ? parsed.noteContent : DEFAULT_STATE.noteContent,
-    weatherCity: parsed.weatherCity?.name ? parsed.weatherCity : DEFAULT_STATE.weatherCity,
-    customQuote: typeof parsed.customQuote === 'string' ? parsed.customQuote : '',
+    bookmarks: sanitizeBookmarks(raw.bookmarks, groups),
+    widgets: mergeWidgets(raw.widgets as WidgetConfig[] | undefined),
+    todos: sanitizeTodos(raw.todos),
+    noteContent:
+      typeof raw.noteContent === 'string' ? raw.noteContent : DEFAULT_STATE.noteContent,
+    weatherCity: sanitizeWeatherCity(raw.weatherCity),
+    customQuote: typeof raw.customQuote === 'string' ? raw.customQuote : '',
   };
 }
 

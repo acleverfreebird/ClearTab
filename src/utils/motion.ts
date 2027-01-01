@@ -35,3 +35,47 @@ export const SPRING_SMOOTH = {
   damping: 36,
   mass: 1,
 };
+
+export const SPRING_MODAL = {
+  type: 'spring' as const,
+  stiffness: 320,
+  damping: 28,
+  mass: 0.85,
+};
+
+export const MODAL_3D_INITIAL = {
+  opacity: 0,
+  scale: 0.94,
+  y: 16,
+  rotateX: 4,
+  rotateY: 0,
+  rotateZ: 0,
+};
+
+export const MODAL_3D_IDLE = {
+  opacity: 1,
+  scale: 1,
+  y: 0,
+  rotateX: 0,
+  rotateY: 0,
+  rotateZ: 0,
+};
+
+export const MODAL_3D_HOVER_CLOSE = {
+  opacity: 1,
+  scale: 0.985,
+  y: 2,
+  rotateX: 2.2,
+  rotateY: -2.6,
+  rotateZ: -0.75,
+};
+
+export const MODAL_3D_EXIT = {
+  opacity: 0,
+  scale: 0.91,
+  y: 16,
+  rotateX: 5.5,
+  rotateY: -4.2,
+  rotateZ: -1.1,
+  transition: { duration: 0.22, ease: EASE_FLUID },
+};

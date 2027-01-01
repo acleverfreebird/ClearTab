@@ -214,6 +214,12 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
     enabled: true,
   },
   {
+    id: 'pomodoro',
+    title: '专注番茄钟',
+    description: '25 分钟专注与轻柔提示音，切回主页也能在顶部静默计时',
+    enabled: true,
+  },
+  {
     id: 'calendar',
     title: '极简月历',
     description: '当月日程视图与今日高亮，一目了然',
@@ -269,15 +275,16 @@ export const CURATED_QUOTES: QuoteItem[] = [
 
 export const BOOKMARK_COLORS: string[] = [
   '#65a30d',
-  '#0f766e',
+  '#059669',
   '#0284c7',
   '#2563eb',
-  '#4f46e5',
-  '#475569',
-  '#1e293b',
-  '#b45309',
-  '#dc2626',
-  '#db2777',
+  '#6366f1',
+  '#7c3aed',
+  '#ec4899',
+  '#ef5350',
+  '#ea580c',
+  '#f59e0b',
+  '#334155',
 ];
 
 export const DEFAULT_STATE: StartpageState = {
@@ -289,6 +296,10 @@ export const DEFAULT_STATE: StartpageState = {
   showFocusQuote: true,
   showFocusDock: true,
   blurOnSearchFocus: true,
+  enableSearchHistory: true,
+  autoClearSearch: true,
+  tabSwitchesEngine: true,
+  searchHistory: [],
   ambientEffect: 'none',
   clock: {
     use24Hour: true,
@@ -309,7 +320,7 @@ export const DEFAULT_STATE: StartpageState = {
   bookmarks: DEFAULT_BOOKMARKS,
   widgets: DEFAULT_WIDGETS,
   todos: DEFAULT_TODOS,
-  noteContent: '今日灵感：\n• 按 Tab 键可在纯净模式与网址网格间快速切换\n• 搜索栏直接输入算式（如 128*32）即可实时计算',
+  noteContent: '今日灵感：\n• 按 Tab 键可在纯净模式与网址网格间快速切换\n• 搜索栏支持算式（128*32）、单位换算（10km to mi）与色值预览（#6bc219）',
   weatherCity: DEFAULT_CITY,
   customQuote: '',
 };
