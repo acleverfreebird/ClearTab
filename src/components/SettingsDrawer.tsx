@@ -7,10 +7,12 @@ import {
   Download,
   Flower2,
   FolderOpen,
+  GripVertical,
   Image as ImageIcon,
   LayoutGrid,
   Link as LinkIcon,
   Moon,
+  Move,
   Plus,
   RotateCcw,
   Search,
@@ -22,8 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { GRADIENT_PRESETS, WALLPAPER_PRESETS } from '../data/defaults';
+import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { DEFAULT_WIDGETS, GRADIENT_PRESETS, WALLPAPER_PRESETS } from '../data/defaults';
 import {
   AmbientEffect,
   DrawerTheme,
@@ -31,6 +33,8 @@ import {
   StartpageState,
   ViewMode,
   WallpaperConfig,
+  WidgetLayoutMode,
+  WidgetPosition,
   WidgetType,
 } from '../types/startpage';
 import {
@@ -48,6 +52,11 @@ import {
   exportStateAsJson,
   parseImportedJson,
 } from '../utils/storage';
+import {
+  CLOCK_FONT_OPTIONS,
+  CLOCK_WEIGHT_OPTIONS,
+  ClockTimeDisplay,
+} from './ClockTypography';
 import { SearchEngineIcon } from './SearchEngineIcon';
 
 export type SettingsTab = 'general' | 'wallpaper' | 'widgets' | 'engines' | 'data';
@@ -61,6 +70,11 @@ interface SettingsDrawerProps {
   onUpdateWallpaper: (patch: Partial<WallpaperConfig>) => void;
   onUpdateState: (updater: (prev: StartpageState) => StartpageState) => void;
   onMoveWidget: (id: WidgetType, direction: -1 | 1) => void;
+  onReorderWidget: (sourceId: WidgetType, targetId: WidgetType) => void;
+  onUpdateWidgetPosition: (id: WidgetType, pos: WidgetPosition) => void;
+  onToggleWidgetSpan: (id: WidgetType) => void;
+  onResetWidgetLayout: () => void;
+  onOpenDockEditor: () => void;
   onImportState: (next: StartpageState) => void;
   onResetDefaults: () => void;
   onNotify: (msg: string) => void;
@@ -118,10 +132,18 @@ export function SettingsDrawer({
   onUpdateWallpaper,
   onUpdateState,
   onMoveWidget,
+  onReorderWidget,
+  onUpdateWidgetPosition,
+  onToggleWidgetSpan,
+  onResetWidgetLayout,
+  onOpenDockEditor,
   onImportState,
   onResetDefaults,
   onNotify,
 }: SettingsDrawerProps) {
+  const [armedWidgetDragId, setArmedWidgetDragId] = useState<WidgetType | null>(null);
+  const [draggingWidgetId, setDraggingWidgetId] = useState<WidgetType | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<WidgetType | null>(null);
   const [urlInput, setUrlInput] = useState(
     state.wallpaper.type === 'url' ? state.wallpaper.value : ''
   );
@@ -579,21 +601,38 @@ export function SettingsDrawer({
                           导航
                         </h3>
                         <div className="space-y-2.5">
-                          {matchesQuery('导航', '捷径坞', '快捷', 'dock', '图标栏') && (
+                          {matchesQuery('导航', '捷径坞', '快捷', 'dock', '图标栏', '编辑') && (
                             <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
-                              <span className="text-[14px] text-slate-900 dark:text-slate-100">
-                                捷径坞
-                              </span>
-                              <LimeSwitch
-                                checked={state.showFocusDock}
-                                ariaLabel="捷径坞"
-                                onToggle={() =>
-                                  onUpdateState((prev) => ({
-                                    ...prev,
-                                    showFocusDock: !prev.showFocusDock,
-                                  }))
-                                }
-                              />
+                              <div>
+                                <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                  捷径坞
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400">
+                                  已固定 {state.dockBookmarkIds.length} 个常驻图标，可自定义增删与排序
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onOpenDockEditor();
+                                  }}
+                                  className="rounded-[9px] bg-[#eff0f3] px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#e3e5ea] dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/[0.14] cursor-pointer whitespace-nowrap"
+                                >
+                                  编辑内容
+                                </button>
+                                <LimeSwitch
+                                  checked={state.showFocusDock}
+                                  ariaLabel="捷径坞"
+                                  onToggle={() =>
+                                    onUpdateState((prev) => ({
+                                      ...prev,
+                                      showFocusDock: !prev.showFocusDock,
+                                    }))
+                                  }
+                                />
+                              </div>
                             </div>
                           )}
 
@@ -663,12 +702,136 @@ export function SettingsDrawer({
                     )}
 
                     {/* Section: 时钟与桌面元素 */}
-                    {matchesQuery('时钟', '24', '秒数', '日期', '天气', '一言', '纯净') && (
+                    {matchesQuery(
+                      '时钟',
+                      '时间',
+                      '字体',
+                      '加粗',
+                      '粗细',
+                      'mc',
+                      'minecraft',
+                      '像素',
+                      '24',
+                      '秒数',
+                      '日期',
+                      '天气',
+                      '一言',
+                      '纯净'
+                    ) && (
                       <div>
                         <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
                           时钟与纯净页面
                         </h3>
                         <div className="space-y-2.5">
+                          {/* Clock Font Style Visual Selector */}
+                          {matchesQuery(
+                            '时钟',
+                            '时间',
+                            '字体',
+                            '风格',
+                            'mc',
+                            'minecraft',
+                            '像素',
+                            '圆体',
+                            '衬线',
+                            '等宽'
+                          ) && (
+                            <div className="rounded-[14px] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <div className="mb-3 flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                    时间字体风格
+                                  </div>
+                                  <div className="mt-0.5 text-xs text-slate-400">
+                                    支持 MC 像素、圆润、衬线、等宽等风格（右键时钟也可快速切换）
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                {CLOCK_FONT_OPTIONS.map((opt) => {
+                                  const active = state.clock.fontFamily === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateState((prev) => ({
+                                          ...prev,
+                                          clock: { ...prev.clock, fontFamily: opt.id },
+                                        }))
+                                      }
+                                      className={`flex flex-col items-center justify-between rounded-[12px] px-3 py-3 text-center transition-all cursor-pointer ${
+                                        active
+                                          ? 'bg-[#6bc219]/12 ring-2 ring-[#6bc219] dark:bg-lime-400/12 dark:ring-lime-400'
+                                          : 'bg-[#f4f5f7] hover:bg-[#ecedf1] dark:bg-slate-800/80 dark:hover:bg-slate-800'
+                                      }`}
+                                    >
+                                      <div className="flex h-9 items-center justify-center text-slate-900 dark:text-white">
+                                        <ClockTimeDisplay
+                                          hours="08"
+                                          minutes="23"
+                                          fontFamily={opt.id}
+                                          fontWeight={state.clock.fontWeight}
+                                          compact
+                                          tone="auto"
+                                        />
+                                      </div>
+                                      <div className="mt-1.5 flex items-center gap-1">
+                                        <span
+                                          className={`text-xs font-medium ${
+                                            active
+                                              ? 'text-[#4d930e] dark:text-lime-300'
+                                              : 'text-slate-800 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </span>
+                                      </div>
+                                      <span className="text-[10px] text-slate-400">
+                                        {opt.subtitle}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Clock Font Weight Selector */}
+                          {matchesQuery('时钟', '时间', '字体', '加粗', '粗细', '纤细') && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-white px-4.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                              <div>
+                                <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                                  时间字体粗细
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400">
+                                  支持纤细、标准、适中与加粗显示（含 MC 像素加粗）
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 rounded-[10px] bg-[#eff0f3] p-1 dark:bg-slate-800">
+                                {CLOCK_WEIGHT_OPTIONS.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateState((prev) => ({
+                                        ...prev,
+                                        clock: { ...prev.clock, fontWeight: opt.id },
+                                      }))
+                                    }
+                                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                      state.clock.fontWeight === opt.id
+                                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           {(
                             [
                               {
@@ -1286,65 +1449,303 @@ export function SettingsDrawer({
 
                 {/* ==================== PAGE 4: 桌面组件 ==================== */}
                 {activeTab === 'widgets' && (
-                  <div className="space-y-4">
-                    <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
-                      自由开关所需桌面组件，并点击上下箭头调整其在网格模式「桌面组件」中的展示顺序。
-                    </p>
-                    <div className="space-y-2.5">
-                      {state.widgets.map((widget, index) => (
-                        <motion.div
-                          key={widget.id}
-                          layout="position"
-                          transition={SPRING_CRISP}
-                          className="flex items-center justify-between gap-3 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[14px] font-medium text-slate-900 dark:text-slate-100">
-                              {widget.title}
+                  <div className="space-y-6">
+                    {/* Widget Layout & Drag Settings */}
+                    <div>
+                      <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+                        位置与排版设置
+                      </h3>
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-white px-4.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                          <div>
+                            <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                              组件布局模式
                             </div>
-                            <div className="mt-0.5 truncate text-xs text-slate-400">
-                              {widget.description}
+                            <div className="mt-0.5 text-xs text-slate-400">
+                              智能网格支持拖拽换序与宽卡；自由摆放支持在桌面任意拖动定位
                             </div>
                           </div>
+                          <div className="flex items-center gap-1 rounded-[10px] bg-[#eff0f3] p-1 dark:bg-slate-800">
+                            {(
+                              [
+                                { id: 'grid', label: '智能网格', Icon: LayoutGrid },
+                                { id: 'free', label: '自由摆放', Icon: Move },
+                              ] as { id: WidgetLayoutMode; label: string; Icon: typeof LayoutGrid }[]
+                            ).map(({ id, label, Icon }) => (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => {
+                                  onUpdateState((prev) => ({ ...prev, widgetLayoutMode: id }));
+                                  onNotify(
+                                    id === 'free'
+                                      ? '已切换为自由摆放模式，可在桌面任意拖动小组件'
+                                      : '已切换为智能网格排版'
+                                  );
+                                }}
+                                className={`flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                  state.widgetLayoutMode === id
+                                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                                }`}
+                              >
+                                <Icon className="h-3.5 w-3.5" />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={index === 0}
-                              onClick={() => onMoveWidget(widget.id, -1)}
-                              aria-label={`上移 ${widget.title}`}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ArrowUp className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={index === state.widgets.length - 1}
-                              onClick={() => onMoveWidget(widget.id, 1)}
-                              aria-label={`下移 ${widget.title}`}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ArrowDown className="h-4 w-4" />
-                            </button>
-                            <div className="ml-1.5">
-                              <LimeSwitch
-                                checked={widget.enabled}
-                                ariaLabel={`启用 ${widget.title}`}
-                                onToggle={() =>
-                                  onUpdateState((prev) => ({
-                                    ...prev,
-                                    widgets: prev.widgets.map((item) =>
-                                      item.id === widget.id
-                                        ? { ...item, enabled: !item.enabled }
-                                        : item
-                                    ),
-                                  }))
-                                }
-                              />
+                        <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                          <div>
+                            <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                              允许直接拖拽移动小组件
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-400">
+                              关闭后将锁定小组件位置，避免日常操作时误拖动
                             </div>
                           </div>
-                        </motion.div>
-                      ))}
+                          <LimeSwitch
+                            checked={state.widgetDragEnabled}
+                            ariaLabel="允许直接拖拽移动小组件"
+                            onToggle={() =>
+                              onUpdateState((prev) => ({
+                                ...prev,
+                                widgetDragEnabled: !prev.widgetDragEnabled,
+                              }))
+                            }
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-4 rounded-[14px] bg-white px-4.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:bg-[#1e2128]">
+                          <div>
+                            <div className="text-[14px] text-slate-900 dark:text-slate-100">
+                              恢复默认组件顺序与坐标
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-400">
+                              将所有小组件的排序、宽度与自由坐标还原为初始布局
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={onResetWidgetLayout}
+                            className="flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#f0f1f4] px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#e5e7ec] dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/[0.14] cursor-pointer whitespace-nowrap"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>重置位置</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Individual Widget Order, Span, Coordinates & Visibility */}
+                    <div>
+                      <div className="mb-2.5 flex items-center justify-between px-1">
+                        <h3 className="text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+                          各小组件位置与开关
+                        </h3>
+                        <span className="text-xs text-slate-400">
+                          支持拖拽左侧手柄排序
+                        </span>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {state.widgets.map((widget, index) => {
+                          const defaultPos =
+                            DEFAULT_WIDGETS.find((w) => w.id === widget.id)?.position ?? {
+                              x: 0,
+                              y: 0,
+                            };
+                          const pos = widget.position ?? defaultPos;
+                          const isDouble = widget.colSpan === 2;
+                          const isDragOver =
+                            dragOverWidgetId === widget.id && draggingWidgetId !== widget.id;
+
+                          return (
+                            <motion.div
+                              key={widget.id}
+                              layout="position"
+                              transition={SPRING_CRISP}
+                              draggable={armedWidgetDragId === widget.id}
+                              onDragStart={(e) => {
+                                const de = e as unknown as DragEvent<HTMLDivElement>;
+                                setDraggingWidgetId(widget.id);
+                                de.dataTransfer.effectAllowed = 'move';
+                                de.dataTransfer.setData('text/plain', widget.id);
+                              }}
+                              onDragOver={(e) => {
+                                const de = e as unknown as DragEvent<HTMLDivElement>;
+                                if (!draggingWidgetId || draggingWidgetId === widget.id) return;
+                                de.preventDefault();
+                                setDragOverWidgetId(widget.id);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverWidgetId === widget.id) setDragOverWidgetId(null);
+                              }}
+                              onDrop={(e) => {
+                                const de = e as unknown as DragEvent<HTMLDivElement>;
+                                de.preventDefault();
+                                const sourceId = (draggingWidgetId ??
+                                  de.dataTransfer.getData('text/plain')) as WidgetType;
+                                if (sourceId && sourceId !== widget.id) {
+                                  onReorderWidget(sourceId, widget.id);
+                                }
+                                setArmedWidgetDragId(null);
+                                setDraggingWidgetId(null);
+                                setDragOverWidgetId(null);
+                              }}
+                              onDragEnd={() => {
+                                setArmedWidgetDragId(null);
+                                setDraggingWidgetId(null);
+                                setDragOverWidgetId(null);
+                              }}
+                              className={`rounded-[14px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all dark:bg-[#1e2128] ${
+                                draggingWidgetId === widget.id ? 'opacity-50' : ''
+                              } ${
+                                isDragOver ? 'ring-2 ring-[#6bc219] dark:ring-lime-400' : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span
+                                    onMouseDown={() => setArmedWidgetDragId(widget.id)}
+                                    onMouseUp={() => setArmedWidgetDragId(null)}
+                                    onMouseLeave={() => {
+                                      if (!draggingWidgetId) setArmedWidgetDragId(null);
+                                    }}
+                                    title="按住拖拽调整展示顺序"
+                                    className="flex h-7 w-5 shrink-0 cursor-grab active:cursor-grabbing items-center justify-center text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-300"
+                                  >
+                                    <GripVertical className="h-4 w-4" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-[14px] font-medium text-slate-900 dark:text-slate-100">
+                                        {widget.title}
+                                      </span>
+                                      <span className="font-mono-num text-[11px] text-slate-400">
+                                        #{index + 1}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 truncate text-xs text-slate-400">
+                                      {widget.description}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleWidgetSpan(widget.id)}
+                                    title={isDouble ? '切换为标准 1 列宽度' : '切换为 2 列宽卡片'}
+                                    className={`rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                                      isDouble
+                                        ? 'bg-[#6bc219]/15 text-[#4d930e] dark:bg-lime-400/15 dark:text-lime-300'
+                                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                    }`}
+                                  >
+                                    {isDouble ? '2× 宽' : '1× 标准'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={index === 0}
+                                    onClick={() => onMoveWidget(widget.id, -1)}
+                                    aria-label={`上移 ${widget.title}`}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer disabled:cursor-not-allowed"
+                                  >
+                                    <ArrowUp className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={index === state.widgets.length - 1}
+                                    onClick={() => onMoveWidget(widget.id, 1)}
+                                    aria-label={`下移 ${widget.title}`}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer disabled:cursor-not-allowed"
+                                  >
+                                    <ArrowDown className="h-4 w-4" />
+                                  </button>
+                                  <div className="ml-1">
+                                    <LimeSwitch
+                                      checked={widget.enabled}
+                                      ariaLabel={`启用 ${widget.title}`}
+                                      onToggle={() =>
+                                        onUpdateState((prev) => ({
+                                          ...prev,
+                                          widgets: prev.widgets.map((item) =>
+                                            item.id === widget.id
+                                              ? { ...item, enabled: !item.enabled }
+                                              : item
+                                          ),
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Precise X / Y Position Controls in Free Canvas Mode */}
+                              {state.widgetLayoutMode === 'free' && widget.enabled && (
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 pl-7 dark:border-white/[0.06]">
+                                  <div className="flex items-center gap-3">
+                                    <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                                      <span>X</span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={1200}
+                                        step={12}
+                                        value={pos.x}
+                                        onChange={(e) => {
+                                          const nextX = Math.max(
+                                            0,
+                                            Math.min(1200, Number(e.target.value) || 0)
+                                          );
+                                          onUpdateWidgetPosition(widget.id, {
+                                            x: nextX,
+                                            y: pos.y,
+                                          });
+                                        }}
+                                        className="font-mono-num h-7 w-18 rounded-lg bg-[#f2f3f5] px-2 text-xs text-slate-900 focus:bg-[#e8eaef] focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                                      />
+                                      <span className="text-[11px] text-slate-400">px</span>
+                                    </label>
+                                    <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                                      <span>Y</span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={1600}
+                                        step={12}
+                                        value={pos.y}
+                                        onChange={(e) => {
+                                          const nextY = Math.max(
+                                            0,
+                                            Math.min(1600, Number(e.target.value) || 0)
+                                          );
+                                          onUpdateWidgetPosition(widget.id, {
+                                            x: pos.x,
+                                            y: nextY,
+                                          });
+                                        }}
+                                        className="font-mono-num h-7 w-18 rounded-lg bg-[#f2f3f5] px-2 text-xs text-slate-900 focus:bg-[#e8eaef] focus:outline-none dark:bg-slate-800 dark:text-slate-100"
+                                      />
+                                      <span className="text-[11px] text-slate-400">px</span>
+                                    </label>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateWidgetPosition(widget.id, defaultPos)}
+                                    className="rounded-lg px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    归位
+                                  </button>
+                                </div>
+                              )}
+                            </motion.div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}

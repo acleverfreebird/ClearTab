@@ -30,6 +30,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Curated Clock Typefaces */
+.clock-font-default {
+  font-family: 'Outfit', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+.clock-font-minecraft {
+  font-family: 'Silkscreen', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.clock-font-rounded {
+  font-family: 'Quicksand', 'SF Pro Rounded', 'Nunito', 'PingFang SC', sans-serif;
+}
+
+.clock-font-serif {
+  font-family: 'Playfair Display', 'Georgia', 'Songti SC', 'Times New Roman', serif;
+}
+
+.clock-font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.clock-font-cyber {
+  font-family: 'Orbitron', 'JetBrains Mono', ui-monospace, sans-serif;
+}
+
+.clock-font-poster {
+  font-family: 'Bebas Neue', 'Impact', 'Arial Narrow', sans-serif;
+}
+
 .transition-smooth {
   transition-timing-function: var(--ease-smooth);
 }

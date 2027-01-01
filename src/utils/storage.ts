@@ -3,6 +3,8 @@ import {
   BookmarkGroup,
   BookmarkIconMode,
   BookmarkItem,
+  ClockFontFamily,
+  ClockFontWeight,
   SearchEngine,
   StartpageState,
   TodoItem,
@@ -15,6 +17,16 @@ const STORAGE_KEY = 'limedock_startpage_state_v1';
 
 const VALID_ICON_MODES = new Set<BookmarkIconMode>(['favicon', 'monogram', 'icon']);
 const VALID_WALLPAPER_TYPES = new Set<WallpaperSourceType>(['preset', 'gradient', 'upload', 'url']);
+const VALID_CLOCK_FONTS = new Set<ClockFontFamily>([
+  'default',
+  'minecraft',
+  'rounded',
+  'serif',
+  'mono',
+  'cyber',
+  'poster',
+]);
+const VALID_CLOCK_WEIGHTS = new Set<ClockFontWeight>(['light', 'normal', 'medium', 'bold']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -160,9 +172,29 @@ function readBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function sanitizeWidgetPosition(
+  raw: unknown,
+  fallback?: { x: number; y: number }
+): { x: number; y: number } {
+  if (isRecord(raw)) {
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      return {
+        x: Math.round(Math.min(1600, Math.max(0, x))),
+        y: Math.round(Math.min(2000, Math.max(0, y))),
+      };
+    }
+  }
+  return fallback ? { ...fallback } : { x: 0, y: 0 };
+}
+
 function mergeWidgets(incoming?: WidgetConfig[]): WidgetConfig[] {
   if (!Array.isArray(incoming) || incoming.length === 0) {
-    return DEFAULT_STATE.widgets;
+    return DEFAULT_STATE.widgets.map((w) => ({
+      ...w,
+      position: w.position ? { ...w.position } : { x: 0, y: 0 },
+    }));
   }
   const knownMap = new Map(DEFAULT_STATE.widgets.map((w) => [w.id, w]));
   const seen = new Set<string>();
@@ -175,6 +207,8 @@ function mergeWidgets(incoming?: WidgetConfig[]): WidgetConfig[] {
         valid.push({
           ...base,
           enabled: Boolean(item.enabled),
+          colSpan: item.colSpan === 2 ? 2 : 1,
+          position: sanitizeWidgetPosition(item.position, base.position),
         });
         seen.add(base.id);
       }
@@ -184,11 +218,39 @@ function mergeWidgets(incoming?: WidgetConfig[]): WidgetConfig[] {
   // Append any newly added default widgets not present in old backup
   for (const base of DEFAULT_STATE.widgets) {
     if (!seen.has(base.id)) {
-      valid.push({ ...base });
+      valid.push({
+        ...base,
+        position: base.position ? { ...base.position } : { x: 0, y: 0 },
+      });
     }
   }
 
   return valid;
+}
+
+function sanitizeDockBookmarkIds(
+  incoming: unknown,
+  bookmarks: BookmarkItem[],
+  groups: BookmarkGroup[]
+): string[] {
+  const bookmarkIds = new Set(bookmarks.map((bm) => bm.id));
+  if (Array.isArray(incoming)) {
+    const valid: string[] = [];
+    const seen = new Set<string>();
+    for (const id of incoming) {
+      if (typeof id === 'string' && bookmarkIds.has(id) && !seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+    return valid.slice(0, 12);
+  }
+  // Backwards compatibility: hydrate from first 8 bookmarks in the primary group
+  const firstGroupId = groups[0]?.id;
+  return bookmarks
+    .filter((bm) => bm.groupId === firstGroupId)
+    .slice(0, 8)
+    .map((bm) => bm.id);
 }
 
 export function hydrateState(raw: unknown): StartpageState {
@@ -199,6 +261,9 @@ export function hydrateState(raw: unknown): StartpageState {
     typeof raw.activeGroupId === 'string' && groups.some((g) => g.id === raw.activeGroupId)
       ? raw.activeGroupId
       : groups[0].id;
+
+  const bookmarks = sanitizeBookmarks(raw.bookmarks, groups);
+  const dockBookmarkIds = sanitizeDockBookmarkIds(raw.dockBookmarkIds, bookmarks, groups);
 
   const engines = sanitizeEngines(raw.engines);
   const activeEngineId =
@@ -228,6 +293,9 @@ export function hydrateState(raw: unknown): StartpageState {
     showFocusWeather: readBoolean(raw.showFocusWeather, DEFAULT_STATE.showFocusWeather),
     showFocusQuote: readBoolean(raw.showFocusQuote, DEFAULT_STATE.showFocusQuote),
     showFocusDock: readBoolean(raw.showFocusDock, DEFAULT_STATE.showFocusDock),
+    dockBookmarkIds,
+    dockShowShuffle: readBoolean(raw.dockShowShuffle, DEFAULT_STATE.dockShowShuffle),
+    dockShowWallpaper: readBoolean(raw.dockShowWallpaper, DEFAULT_STATE.dockShowWallpaper),
     blurOnSearchFocus: readBoolean(raw.blurOnSearchFocus, DEFAULT_STATE.blurOnSearchFocus),
     enableSearchHistory: readBoolean(raw.enableSearchHistory, DEFAULT_STATE.enableSearchHistory),
     autoClearSearch: readBoolean(raw.autoClearSearch, DEFAULT_STATE.autoClearSearch),
@@ -247,6 +315,12 @@ export function hydrateState(raw: unknown): StartpageState {
       use24Hour: readBoolean(rawClock.use24Hour, DEFAULT_STATE.clock.use24Hour),
       showSeconds: readBoolean(rawClock.showSeconds, DEFAULT_STATE.clock.showSeconds),
       showDate: readBoolean(rawClock.showDate, DEFAULT_STATE.clock.showDate),
+      fontFamily: VALID_CLOCK_FONTS.has(rawClock.fontFamily as ClockFontFamily)
+        ? (rawClock.fontFamily as ClockFontFamily)
+        : DEFAULT_STATE.clock.fontFamily,
+      fontWeight: VALID_CLOCK_WEIGHTS.has(rawClock.fontWeight as ClockFontWeight)
+        ? (rawClock.fontWeight as ClockFontWeight)
+        : DEFAULT_STATE.clock.fontWeight,
     },
     wallpaper: {
       type: wallpaperType,
@@ -266,8 +340,10 @@ export function hydrateState(raw: unknown): StartpageState {
     activeEngineId,
     bookmarkGroups: groups,
     activeGroupId,
-    bookmarks: sanitizeBookmarks(raw.bookmarks, groups),
+    bookmarks,
     widgets: mergeWidgets(raw.widgets as WidgetConfig[] | undefined),
+    widgetLayoutMode: raw.widgetLayoutMode === 'free' ? 'free' : 'grid',
+    widgetDragEnabled: readBoolean(raw.widgetDragEnabled, DEFAULT_STATE.widgetDragEnabled),
     todos: sanitizeTodos(raw.todos),
     noteContent:
       typeof raw.noteContent === 'string' ? raw.noteContent : DEFAULT_STATE.noteContent,

@@ -55,11 +55,20 @@ export interface BookmarkItem {
 
 export type WidgetType = 'weather' | 'todo-notes' | 'pomodoro' | 'calendar' | 'quote';
 
+export type WidgetLayoutMode = 'grid' | 'free';
+
+export interface WidgetPosition {
+  x: number;
+  y: number;
+}
+
 export interface WidgetConfig {
   id: WidgetType;
   title: string;
   description: string;
   enabled: boolean;
+  colSpan?: 1 | 2;
+  position?: WidgetPosition;
 }
 
 export interface TodoItem {
@@ -97,10 +106,23 @@ export interface WeatherSnapshot {
   isFallback?: boolean;
 }
 
+export type ClockFontFamily =
+  | 'default'
+  | 'minecraft'
+  | 'rounded'
+  | 'serif'
+  | 'mono'
+  | 'cyber'
+  | 'poster';
+
+export type ClockFontWeight = 'light' | 'normal' | 'medium' | 'bold';
+
 export interface ClockSettings {
   use24Hour: boolean;
   showSeconds: boolean;
   showDate: boolean;
+  fontFamily: ClockFontFamily;
+  fontWeight: ClockFontWeight;
 }
 
 export interface QuoteItem {
@@ -118,6 +140,9 @@ export interface StartpageState {
   showFocusWeather: boolean;
   showFocusQuote: boolean;
   showFocusDock: boolean;
+  dockBookmarkIds: string[];
+  dockShowShuffle: boolean;
+  dockShowWallpaper: boolean;
   blurOnSearchFocus: boolean;
   enableSearchHistory: boolean;
   autoClearSearch: boolean;
@@ -132,6 +157,8 @@ export interface StartpageState {
   activeGroupId: string;
   bookmarks: BookmarkItem[];
   widgets: WidgetConfig[];
+  widgetLayoutMode: WidgetLayoutMode;
+  widgetDragEnabled: boolean;
   todos: TodoItem[];
   noteContent: string;
   weatherCity: WeatherCity;

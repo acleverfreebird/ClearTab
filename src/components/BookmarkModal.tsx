@@ -20,8 +20,14 @@ interface BookmarkModalProps {
   editingBookmark: BookmarkItem | null;
   groups: BookmarkGroup[];
   defaultGroupId: string;
+  isPinnedToDock?: boolean;
+  defaultPinToDock?: boolean;
   onClose: () => void;
-  onSave: (bookmark: Omit<BookmarkItem, 'id'>, editingId?: string) => void;
+  onSave: (
+    bookmark: Omit<BookmarkItem, 'id'>,
+    editingId?: string,
+    pinToDock?: boolean
+  ) => void;
   onDelete?: (id: string) => void;
 }
 
@@ -30,6 +36,8 @@ export function BookmarkModal({
   editingBookmark,
   groups,
   defaultGroupId,
+  isPinnedToDock = false,
+  defaultPinToDock = false,
   onClose,
   onSave,
   onDelete,
@@ -40,6 +48,7 @@ export function BookmarkModal({
   const [iconMode, setIconMode] = useState<BookmarkIconMode>('favicon');
   const [iconKey, setIconKey] = useState('globe');
   const [color, setColor] = useState(BOOKMARK_COLORS[0]);
+  const [pinToDock, setPinToDock] = useState(false);
   const [error, setError] = useState('');
   const [isHoveringClose, setIsHoveringClose] = useState(false);
 
@@ -55,6 +64,7 @@ export function BookmarkModal({
       setIconMode(editingBookmark.iconMode);
       setIconKey(editingBookmark.iconKey ?? 'globe');
       setColor(editingBookmark.color);
+      setPinToDock(isPinnedToDock);
     } else {
       setTitle('');
       setUrl('');
@@ -62,9 +72,10 @@ export function BookmarkModal({
       setIconMode('favicon');
       setIconKey('globe');
       setColor(BOOKMARK_COLORS[Math.floor(Math.random() * BOOKMARK_COLORS.length)]);
+      setPinToDock(defaultPinToDock);
     }
     setError('');
-  }, [isOpen, editingBookmark, defaultGroupId]);
+  }, [isOpen, editingBookmark, defaultGroupId, isPinnedToDock, defaultPinToDock]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -94,7 +105,8 @@ export function BookmarkModal({
         iconKey,
         color,
       },
-      editingBookmark?.id
+      editingBookmark?.id,
+      pinToDock
     );
     onClose();
   };
@@ -107,7 +119,7 @@ export function BookmarkModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={TRANSITION_FAST}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/38 p-4 backdrop-blur-[3px] [perspective:1200px]"
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-slate-950/38 p-4 backdrop-blur-[3px] [perspective:1200px]"
           role="dialog"
           aria-modal="true"
           aria-label={editingBookmark ? '编辑快捷网址' : '添加快捷网址'}
@@ -278,6 +290,33 @@ export function BookmarkModal({
                 />
               ))}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 dark:bg-slate-800/70">
+            <div>
+              <div className="text-xs font-medium text-slate-800 dark:text-slate-100">
+                固定到底部捷径坞
+              </div>
+              <div className="text-[11px] text-slate-400">
+                开启后将常驻显示在底部快捷入口栏中
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pinToDock}
+              aria-label="固定到底部捷径坞"
+              onClick={() => setPinToDock((prev) => !prev)}
+              className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer ${
+                pinToDock ? 'bg-[#6bc219] dark:bg-lime-500' : 'bg-[#d4d6dc] dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-[16px] w-[16px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.22)] transition-transform duration-200 ${
+                  pinToDock ? 'translate-x-[19px]' : 'translate-x-[3px]'
+                }`}
+              />
+            </button>
           </div>
 
           {error && (

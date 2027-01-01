@@ -9,7 +9,7 @@ interface WidgetCardProps {
 }
 
 export const WIDGET_CARD_CLASS =
-  'glass-widget flex flex-col rounded-[22px] p-5 text-white transition-[background,box-shadow] duration-200';
+  'glass-widget flex h-full flex-col rounded-[22px] p-5 text-white transition-[background,box-shadow] duration-200';
 
 export function WidgetCard({ className = '', children }: WidgetCardProps) {
   return (

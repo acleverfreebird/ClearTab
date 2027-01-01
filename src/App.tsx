@@ -16,13 +16,14 @@ import { BookmarkGrid } from './components/BookmarkGrid';
 import { BookmarkModal } from './components/BookmarkModal';
 import { ClockHero } from './components/ClockHero';
 import { DesktopWidgets } from './components/DesktopWidgets';
+import { DockEditorModal } from './components/DockEditorModal';
 import { FocusDock } from './components/FocusDock';
 import { OmniSearch } from './components/OmniSearch';
 import { SettingsDrawer, SettingsTab } from './components/SettingsDrawer';
 import { AmbientOverlay } from './components/AmbientOverlay';
 import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 import { WeatherIcon } from './components/WeatherIcon';
-import { CURATED_QUOTES, DEFAULT_STATE, WALLPAPER_PRESETS } from './data/defaults';
+import { CURATED_QUOTES, DEFAULT_STATE, DEFAULT_WIDGETS, WALLPAPER_PRESETS } from './data/defaults';
 import { POMODORO_MODES, usePomodoro } from './hooks/usePomodoro';
 import {
   BookmarkItem,
@@ -31,6 +32,7 @@ import {
   WallpaperConfig,
   WeatherCity,
   WeatherSnapshot,
+  WidgetPosition,
   WidgetType,
 } from './types/startpage';
 import { copyToClipboard } from './utils/browser';
@@ -50,9 +52,11 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const settingsMenuRef = useRef<HTMLDivElement>(null);
 
-  // Bookmark modal
+  // Bookmark & Dock modals
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
   const [editingBookmark, setEditingBookmark] = useState<BookmarkItem | null>(null);
+  const [bookmarkDefaultPinToDock, setBookmarkDefaultPinToDock] = useState(false);
+  const [dockEditorOpen, setDockEditorOpen] = useState(false);
 
   // Weather live snapshot
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
@@ -178,6 +182,10 @@ export default function App() {
           setBookmarkModalOpen(false);
           return;
         }
+        if (dockEditorOpen) {
+          setDockEditorOpen(false);
+          return;
+        }
         if (settingsOpen) {
           setSettingsOpen(false);
           return;
@@ -189,7 +197,9 @@ export default function App() {
         return;
       }
 
-      if (isTyping || settingsOpen || bookmarkModalOpen || settingsMenuOpen) return;
+      if (isTyping || settingsOpen || bookmarkModalOpen || dockEditorOpen || settingsMenuOpen) {
+        return;
+      }
 
       if (event.key === 'Tab') {
         event.preventDefault();
@@ -204,7 +214,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [settingsOpen, bookmarkModalOpen, settingsMenuOpen, viewMode]);
+  }, [settingsOpen, bookmarkModalOpen, dockEditorOpen, settingsMenuOpen, viewMode]);
 
   // Close top-right settings menu popover on outside click
   useEffect(() => {
@@ -288,11 +298,14 @@ export default function App() {
         const remainingGroups = prev.bookmarkGroups.filter((g) => g.id !== groupId);
         const nextActive =
           prev.activeGroupId === groupId ? remainingGroups[0].id : prev.activeGroupId;
+        const remainingBookmarks = prev.bookmarks.filter((bm) => bm.groupId !== groupId);
+        const remainingIds = new Set(remainingBookmarks.map((bm) => bm.id));
         return {
           ...prev,
           bookmarkGroups: remainingGroups,
           activeGroupId: nextActive,
-          bookmarks: prev.bookmarks.filter((bm) => bm.groupId !== groupId),
+          bookmarks: remainingBookmarks,
+          dockBookmarkIds: prev.dockBookmarkIds.filter((id) => remainingIds.has(id)),
         };
       });
       notify('已删除该分组');
@@ -301,27 +314,51 @@ export default function App() {
   );
 
   const handleSaveBookmark = useCallback(
-    (bookmarkData: Omit<BookmarkItem, 'id'>, editingId?: string) => {
+    (bookmarkData: Omit<BookmarkItem, 'id'>, editingId?: string, pinToDock?: boolean) => {
       if (editingId) {
-        setState((prev) => ({
-          ...prev,
-          bookmarks: prev.bookmarks.map((item) =>
-            item.id === editingId ? { ...bookmarkData, id: editingId } : item
-          ),
-        }));
+        setState((prev) => {
+          let nextDockIds = prev.dockBookmarkIds;
+          if (typeof pinToDock === 'boolean') {
+            const exists = prev.dockBookmarkIds.includes(editingId);
+            if (pinToDock && !exists) {
+              nextDockIds = [...prev.dockBookmarkIds, editingId].slice(0, 12);
+            } else if (!pinToDock && exists) {
+              nextDockIds = prev.dockBookmarkIds.filter((id) => id !== editingId);
+            }
+          }
+          return {
+            ...prev,
+            bookmarks: prev.bookmarks.map((item) =>
+              item.id === editingId ? { ...bookmarkData, id: editingId } : item
+            ),
+            dockBookmarkIds: nextDockIds,
+          };
+        });
         notify('已保存网址修改');
       } else {
         const newItem: BookmarkItem = {
           ...bookmarkData,
           id: `bm-${Date.now()}`,
         };
-        setState((prev) => ({
-          ...prev,
-          activeGroupId: bookmarkData.groupId,
-          bookmarks: [...prev.bookmarks, newItem],
-        }));
+        setState((prev) => {
+          const shouldPin = Boolean(pinToDock);
+          const nextDockIds =
+            shouldPin && prev.dockBookmarkIds.length < 12
+              ? [...prev.dockBookmarkIds, newItem.id]
+              : prev.dockBookmarkIds;
+          return {
+            ...prev,
+            activeGroupId: bookmarkData.groupId,
+            bookmarks: [...prev.bookmarks, newItem],
+            dockBookmarkIds: nextDockIds,
+          };
+        });
         setGridSection('bookmarks');
-        notify(`已添加「${bookmarkData.title}」`);
+        notify(
+          pinToDock
+            ? `已添加「${bookmarkData.title}」并固定到底部捷径坞`
+            : `已添加「${bookmarkData.title}」`
+        );
       }
     },
     [notify]
@@ -332,11 +369,96 @@ export default function App() {
       setState((prev) => ({
         ...prev,
         bookmarks: prev.bookmarks.filter((item) => item.id !== id),
+        dockBookmarkIds: prev.dockBookmarkIds.filter((dockId) => dockId !== id),
       }));
       notify('已移除快捷网址');
     },
     [notify]
   );
+
+  const handleTogglePinDockBookmark = useCallback(
+    (bookmarkId: string) => {
+      setState((prev) => {
+        const exists = prev.dockBookmarkIds.includes(bookmarkId);
+        if (exists) {
+          return {
+            ...prev,
+            dockBookmarkIds: prev.dockBookmarkIds.filter((id) => id !== bookmarkId),
+          };
+        }
+        if (prev.dockBookmarkIds.length >= 12) {
+          notify('底部捷径坞最多可固定 12 个快捷网址');
+          return prev;
+        }
+        return {
+          ...prev,
+          dockBookmarkIds: [...prev.dockBookmarkIds, bookmarkId],
+        };
+      });
+    },
+    [notify]
+  );
+
+  const handleRemoveFromDock = useCallback(
+    (bookmarkId: string) => {
+      setState((prev) => ({
+        ...prev,
+        dockBookmarkIds: prev.dockBookmarkIds.filter((id) => id !== bookmarkId),
+      }));
+      notify('已从底部捷径坞移除');
+    },
+    [notify]
+  );
+
+  const handleReorderDock = useCallback((sourceId: string, targetId: string) => {
+    setState((prev) => {
+      const list = [...prev.dockBookmarkIds];
+      const fromIndex = list.indexOf(sourceId);
+      const toIndex = list.indexOf(targetId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return prev;
+      const [moved] = list.splice(fromIndex, 1);
+      list.splice(toIndex, 0, moved);
+      return { ...prev, dockBookmarkIds: list };
+    });
+  }, []);
+
+  const handleMoveDockItem = useCallback((bookmarkId: string, direction: -1 | 1) => {
+    setState((prev) => {
+      const list = [...prev.dockBookmarkIds];
+      const idx = list.indexOf(bookmarkId);
+      const targetIdx = idx + direction;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return prev;
+      [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+      return { ...prev, dockBookmarkIds: list };
+    });
+  }, []);
+
+  const handleToggleDockTool = useCallback((tool: 'shuffle' | 'wallpaper') => {
+    setState((prev) =>
+      tool === 'shuffle'
+        ? { ...prev, dockShowShuffle: !prev.dockShowShuffle }
+        : { ...prev, dockShowWallpaper: !prev.dockShowWallpaper }
+    );
+  }, []);
+
+  const handleResetDock = useCallback(() => {
+    setState((prev) => {
+      const firstGroupId = prev.bookmarkGroups[0]?.id;
+      const primaryIds = prev.bookmarks
+        .filter((bm) => bm.groupId === firstGroupId)
+        .slice(0, 8)
+        .map((bm) => bm.id);
+      const fallbackIds =
+        primaryIds.length > 0 ? primaryIds : prev.bookmarks.slice(0, 8).map((bm) => bm.id);
+      return {
+        ...prev,
+        dockBookmarkIds: fallbackIds,
+        dockShowShuffle: true,
+        dockShowWallpaper: true,
+      };
+    });
+    notify('已恢复底部捷径坞默认内容');
+  }, [notify]);
 
   const handleReorderBookmark = useCallback((sourceId: string, targetId: string) => {
     setState((prev) => {
@@ -371,16 +493,83 @@ export default function App() {
     });
   }, []);
 
-  const handleMoveWidget = useCallback((id: WidgetType, direction: -1 | 1) => {
+  const handleMoveWidget = useCallback(
+    (id: WidgetType, direction: -1 | 1, enabledOnly = false) => {
+      setState((prev) => {
+        const list = [...prev.widgets];
+        if (enabledOnly) {
+          const enabledIds = list.filter((w) => w.enabled).map((w) => w.id);
+          const pos = enabledIds.indexOf(id);
+          const swapPos = pos + direction;
+          if (pos === -1 || swapPos < 0 || swapPos >= enabledIds.length) return prev;
+          const idxA = list.findIndex((w) => w.id === id);
+          const idxB = list.findIndex((w) => w.id === enabledIds[swapPos]);
+          [list[idxA], list[idxB]] = [list[idxB], list[idxA]];
+          return { ...prev, widgets: list };
+        }
+        const idx = list.findIndex((w) => w.id === id);
+        const targetIdx = idx + direction;
+        if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return prev;
+        [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+        return { ...prev, widgets: list };
+      });
+    },
+    []
+  );
+
+  const handleReorderWidget = useCallback((sourceId: WidgetType, targetId: WidgetType) => {
     setState((prev) => {
       const list = [...prev.widgets];
-      const idx = list.findIndex((w) => w.id === id);
-      const targetIdx = idx + direction;
-      if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return prev;
-      [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+      const fromIndex = list.findIndex((w) => w.id === sourceId);
+      const toIndex = list.findIndex((w) => w.id === targetId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return prev;
+      const [moved] = list.splice(fromIndex, 1);
+      list.splice(toIndex, 0, moved);
       return { ...prev, widgets: list };
     });
   }, []);
+
+  const handleUpdateWidgetPosition = useCallback((id: WidgetType, pos: WidgetPosition) => {
+    setState((prev) => ({
+      ...prev,
+      widgets: prev.widgets.map((w) =>
+        w.id === id
+          ? {
+              ...w,
+              position: {
+                x: Math.round(Math.max(0, pos.x)),
+                y: Math.round(Math.max(0, pos.y)),
+              },
+            }
+          : w
+      ),
+    }));
+  }, []);
+
+  const handleToggleWidgetSpan = useCallback((id: WidgetType) => {
+    setState((prev) => ({
+      ...prev,
+      widgets: prev.widgets.map((w) =>
+        w.id === id ? { ...w, colSpan: w.colSpan === 2 ? 1 : 2 } : w
+      ),
+    }));
+  }, []);
+
+  const handleResetWidgetLayout = useCallback(() => {
+    setState((prev) => {
+      const enabledMap = new Map(prev.widgets.map((w) => [w.id, w.enabled]));
+      return {
+        ...prev,
+        widgets: DEFAULT_WIDGETS.map((w) => ({
+          ...w,
+          enabled: enabledMap.get(w.id) ?? w.enabled,
+          colSpan: 1,
+          position: w.position ? { ...w.position } : { x: 0, y: 0 },
+        })),
+      };
+    });
+    notify('已恢复小组件默认位置与宽度');
+  }, [notify]);
 
   const activeQuote = state.customQuote.trim()
     ? { text: state.customQuote.trim(), author: '' }
@@ -398,9 +587,10 @@ export default function App() {
     notify(ok ? '已复制每日一言' : '复制失败');
   };
 
-  const dockBookmarks = state.bookmarks
-    .filter((item) => item.groupId === state.bookmarkGroups[0]?.id)
-    .slice(0, 8);
+  const bookmarkById = new Map(state.bookmarks.map((item) => [item.id, item]));
+  const dockBookmarks = state.dockBookmarkIds
+    .map((id) => bookmarkById.get(id))
+    .filter((item): item is BookmarkItem => Boolean(item));
 
   const isGrid = viewMode === 'grid';
 
@@ -614,6 +804,12 @@ export default function App() {
               viewMode={viewMode}
               isSearchFocused={isSearchFocused}
               onToggleMode={toggleViewMode}
+              onUpdateClock={(patch) =>
+                setState((prev) => ({
+                  ...prev,
+                  clock: { ...prev.clock, ...patch },
+                }))
+              }
             />
           </motion.div>
 
@@ -677,10 +873,12 @@ export default function App() {
                     onDeleteGroup={handleDeleteGroup}
                     onAddBookmarkClick={() => {
                       setEditingBookmark(null);
+                      setBookmarkDefaultPinToDock(false);
                       setBookmarkModalOpen(true);
                     }}
                     onEditBookmark={(bm) => {
                       setEditingBookmark(bm);
+                      setBookmarkDefaultPinToDock(false);
                       setBookmarkModalOpen(true);
                     }}
                     onDeleteBookmark={handleDeleteBookmark}
@@ -698,6 +896,8 @@ export default function App() {
                     >
                       <DesktopWidgets
                         widgets={state.widgets}
+                        layoutMode={state.widgetLayoutMode}
+                        dragEnabled={state.widgetDragEnabled}
                         todos={state.todos}
                         noteContent={state.noteContent}
                         weatherCity={state.weatherCity}
@@ -755,7 +955,26 @@ export default function App() {
                         onSaveCustomQuote={(customQuote) =>
                           setState((prev) => ({ ...prev, customQuote }))
                         }
-                        onMoveWidget={handleMoveWidget}
+                        onMoveWidget={(id, dir) => handleMoveWidget(id, dir, true)}
+                        onReorderWidget={handleReorderWidget}
+                        onUpdateWidgetPosition={handleUpdateWidgetPosition}
+                        onToggleWidgetSpan={handleToggleWidgetSpan}
+                        onChangeLayoutMode={(mode) => {
+                          setState((prev) => ({ ...prev, widgetLayoutMode: mode }));
+                          notify(
+                            mode === 'free'
+                              ? '已切换为自由摆放模式，拖动卡片顶部即可定位'
+                              : '已切换为智能网格排版'
+                          );
+                        }}
+                        onToggleDragEnabled={() => {
+                          setState((prev) => {
+                            const next = !prev.widgetDragEnabled;
+                            notify(next ? '已解锁小组件移动' : '已锁定小组件位置');
+                            return { ...prev, widgetDragEnabled: next };
+                          });
+                        }}
+                        onResetWidgetLayout={handleResetWidgetLayout}
                         onOpenWidgetSettings={() => openSettingsAt('widgets')}
                         onNotify={notify}
                       />
@@ -820,11 +1039,27 @@ export default function App() {
             {state.showFocusDock && (
               <FocusDock
                 bookmarks={dockBookmarks}
+                showShuffle={state.dockShowShuffle}
+                showWallpaper={state.dockShowWallpaper}
                 isSearchFocused={isSearchFocused}
                 isGridActive={isGrid}
                 onToggleGrid={toggleViewMode}
                 onShuffleWallpaper={handleShuffleWallpaper}
                 onOpenWallpaper={() => openSettingsAt('wallpaper')}
+                onEditBookmark={(bm) => {
+                  setEditingBookmark(bm);
+                  setBookmarkDefaultPinToDock(false);
+                  setBookmarkModalOpen(true);
+                }}
+                onAddDockBookmark={() => {
+                  setEditingBookmark(null);
+                  setBookmarkDefaultPinToDock(true);
+                  setBookmarkModalOpen(true);
+                }}
+                onRemoveFromDock={handleRemoveFromDock}
+                onReorderDock={handleReorderDock}
+                onToggleTool={handleToggleDockTool}
+                onOpenDockManager={() => setDockEditorOpen(true)}
               />
             )}
           </footer>
@@ -839,7 +1074,12 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onUpdateWallpaper={handleUpdateWallpaper}
           onUpdateState={setState}
-          onMoveWidget={handleMoveWidget}
+          onMoveWidget={(id, dir) => handleMoveWidget(id, dir, false)}
+          onReorderWidget={handleReorderWidget}
+          onUpdateWidgetPosition={handleUpdateWidgetPosition}
+          onToggleWidgetSpan={handleToggleWidgetSpan}
+          onResetWidgetLayout={handleResetWidgetLayout}
+          onOpenDockEditor={() => setDockEditorOpen(true)}
           onImportState={(next) => {
             setState(next);
             setViewMode(next.defaultViewMode);
@@ -852,12 +1092,42 @@ export default function App() {
           onNotify={notify}
         />
 
+        {/* Dock Editor Modal */}
+        <DockEditorModal
+          isOpen={dockEditorOpen}
+          bookmarks={state.bookmarks}
+          groups={state.bookmarkGroups}
+          dockBookmarkIds={state.dockBookmarkIds}
+          dockShowShuffle={state.dockShowShuffle}
+          dockShowWallpaper={state.dockShowWallpaper}
+          onClose={() => setDockEditorOpen(false)}
+          onTogglePinBookmark={handleTogglePinDockBookmark}
+          onReorderDock={handleReorderDock}
+          onMoveDockItem={handleMoveDockItem}
+          onEditBookmark={(bm) => {
+            setEditingBookmark(bm);
+            setBookmarkDefaultPinToDock(false);
+            setBookmarkModalOpen(true);
+          }}
+          onAddDockBookmark={() => {
+            setEditingBookmark(null);
+            setBookmarkDefaultPinToDock(true);
+            setBookmarkModalOpen(true);
+          }}
+          onToggleTool={handleToggleDockTool}
+          onResetDock={handleResetDock}
+        />
+
         {/* Bookmark Add / Edit Modal */}
         <BookmarkModal
           isOpen={bookmarkModalOpen}
           editingBookmark={editingBookmark}
           groups={state.bookmarkGroups}
           defaultGroupId={state.activeGroupId}
+          isPinnedToDock={
+            editingBookmark ? state.dockBookmarkIds.includes(editingBookmark.id) : false
+          }
+          defaultPinToDock={bookmarkDefaultPinToDock}
           onClose={() => setBookmarkModalOpen(false)}
           onSave={handleSaveBookmark}
           onDelete={handleDeleteBookmark}
